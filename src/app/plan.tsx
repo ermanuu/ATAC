@@ -1,1 +1,5 @@
-export { Planner as default } from '../../App';
+import { Redirect } from 'expo-router';
+
+export default function PreviousPlannerRoute() {
+  return <Redirect href="/" />;
+}

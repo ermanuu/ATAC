@@ -133,7 +133,7 @@ function AppShell() {
   const board = lineDetail && !departurePage && Boolean(params.id && params.variant);
   const lineTitle = title && title.routeId === params.id && title.variant === params.variant ? `${title.line}-${title.direction.toLocaleUpperCase('it-IT')}` : '';
   const detailRefreshing = refreshing || Boolean(board && lineTitle && title?.updating);
-  const tab = infoPage ? null : stopDetail || pathname === '/stops' ? 'stops' : pathname === '/settings' ? 'settings' : pathname === '/plan' ? 'plan' : 'lines';
+  const tab = pathname === '/metro' ? 'metro' : pathname === '/news' || pathname === '/settings' ? null : stopDetail || pathname === '/stops' ? 'stops' : 'lines';
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [pathname, params.stopId]);
   const returnToSearch = () => router.replace({ pathname: '/lines', params: { focus: '1' } });
   const returnFromStop = () => {
@@ -147,9 +147,9 @@ function AppShell() {
     {!home && !lineDetail && !stopDetail && <View style={s.fixedHeader}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Torna alla home" style={s.headerAction} onPress={() => router.replace('/')}><Text style={s.headerActionText}>← Home</Text></GlassPressable></View>}
 
     {board && <View style={s.boardHeader}>
-      <View style={s.headerLeft}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Torna a cerca linea" style={s.boardAction} onPress={returnToSearch}><Text style={s.boardActionText}>← Linee</Text></GlassPressable></View>
+      <View style={s.boardSide}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Torna alla scelta della direzione" style={s.boardAction} onPress={() => router.replace({ pathname: '/line/[id]', params: { id: params.id! } })}><Text style={s.boardActionText}>← Direzione</Text></GlassPressable></View>
       <Text accessibilityRole="header" accessibilityLabel={lineTitle || 'Caricamento linea'} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={s.boardTitle}>{lineTitle || 'Linea…'}</Text>
-      <View style={s.headerRight}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Cambia Direzione" style={s.boardAction} onPress={() => router.replace({ pathname: '/line/[id]', params: { id: params.id! } })}><Text style={s.boardActionText}>Cambia Direzione</Text></GlassPressable></View>
+      <View style={s.boardSide} />
     </View>}
     {!board && (lineDetail || stopDetail) && <View style={s.fixedHeader}>
       <GlassPressable floating accessibilityRole="button" accessibilityLabel={departurePage ? 'Torna alla linea' : lineDetail ? 'Torna a cerca linea' : params.fromRouteId && params.fromVariant ? 'Torna alla linea' : 'Torna a cerca fermata'} style={[s.headerAction, s.headerReturn]} onPress={departurePage ? returnFromDepartures : lineDetail ? returnToSearch : returnFromStop}>
@@ -167,8 +167,8 @@ function AppShell() {
     </View>}
     {!home && <View pointerEvents="box-none" style={[s.bottomDock, { paddingBottom: Math.max(insets.bottom, 12) }]}>
       <GlassSurface floating style={s.bottomBar} accessibilityRole="tablist">
-        {([['lines', 'Linee', '/lines'], ['stops', 'Fermate', '/stops'], ['plan', 'Percorso', '/plan'], ['settings', 'Impostazioni', '/settings']] as const).map(([key, label, path]) => <Pressable key={key} accessibilityRole="tab" accessibilityLabel={key === 'plan' ? 'Percorso, funzionalità in arrivo' : label} aria-selected={key === tab} aria-disabled={key === 'plan'} accessibilityState={{ selected: key === tab, disabled: key === 'plan' }} disabled={key === 'plan'} onPress={() => router.replace(path)} style={({ pressed }) => [s.bottomTab, key === tab && s.bottomTabActive, key === 'plan' && s.bottomTabUnavailable, pressed && s.bottomTabPressed]}>
-          <NavIcon kind={key} active={key === tab} /><Text style={[s.bottomTabText, key === tab && s.bottomTabSelected]}>{label}</Text>
+        {([['home', 'Home', '/'], ['lines', 'Linee', '/lines'], ['stops', 'Fermate', '/stops'], ['metro', 'Metro', '/metro']] as const).map(([key, label, path]) => <Pressable key={key} accessibilityRole="tab" accessibilityLabel={label} aria-selected={key === tab} accessibilityState={{ selected: key === tab }} onPress={() => router.replace(path)} style={({ pressed }) => [s.bottomTab, key === tab && s.bottomTabActive, pressed && s.bottomTabPressed]}>
+          <NavIcon kind={key} active={key === tab} /><Text numberOfLines={1} style={[s.bottomTabText, key === tab && s.bottomTabSelected]}>{label}</Text>
         </Pressable>)}
       </GlassSurface>
     </View>}
@@ -327,28 +327,16 @@ export function Stops() {
   </View>;
 }
 
-export function Planner() {
-  const { s } = useStyles();
-  return <View style={s.stack}>
-    <Text accessibilityRole="header" style={s.pageTitle}>Calcola percorso</Text>
-    <GlassSurface style={s.comingSoon}>
-      <NavIcon kind="plan" active />
-      <Text style={s.comingSoonTitle}>Funzionalità in arrivo</Text>
-      <Text style={s.muted}>Qui potrai trovare un percorso tra due fermate.</Text>
-    </GlassSurface>
-  </View>;
-}
-
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background }, safeContent: { flex: 1 },
   launchScreen: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center', gap: 8 }, launchLogo: { width: 180, height: 180 }, launchName: { color: colors.accent, fontWeight: '800', fontSize: 22, letterSpacing: 3, marginBottom: 24 },
-  boardHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }, headerLeft: { width: 88 }, headerRight: { width: 88 }, boardAction: { minHeight: 48, borderRadius: 20, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' }, boardActionText: { ...typography.caption, color: colors.accent, fontWeight: '700', textAlign: 'center' }, boardTitle: { ...typography.label, flex: 1, textAlign: 'center', color: colors.text, fontWeight: '800' },
+  boardHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }, boardSide: { width: 88 }, boardAction: { minHeight: 48, borderRadius: 20, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' }, boardActionText: { ...typography.caption, color: colors.accent, fontWeight: '700', textAlign: 'center' }, boardTitle: { ...typography.label, flex: 1, textAlign: 'center', color: colors.text, fontWeight: '800' },
   fixedHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: layout.gutter, paddingVertical: 8, flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: 8, marginBottom: 8 },
   headerAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 20 }, headerReturn: { maxWidth: '100%' }, headerActionText: { ...typography.label, color: colors.accent, fontWeight: '700' },
   homeContent: { paddingHorizontal: layout.gutter }, homeScroll: { flexGrow: 1 }, flex: { flex: 1, minWidth: 0 }, stack: { gap: layout.gap },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bottomDock: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 12 }, bottomBar: { flexDirection: 'row', borderRadius: 32, padding: 6, maxWidth: 460, width: '100%', alignSelf: 'center' },
-  bottomTab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 10, borderRadius: 26, minHeight: 62 }, bottomTabActive: { backgroundColor: colors.accentSoft, boxShadow: 'none' }, bottomTabPressed: { backgroundColor: colors.pressed }, bottomTabText: { ...typography.micro, color: colors.muted, fontWeight: '600' }, bottomTabSelected: { color: colors.accent, fontWeight: '800' }, bottomTabUnavailable: { opacity: 0.5 },
+  bottomTab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 10, borderRadius: 26, minHeight: 62 }, bottomTabActive: { backgroundColor: colors.accentSoft, boxShadow: 'none' }, bottomTabPressed: { backgroundColor: colors.pressed }, bottomTabText: { ...typography.micro, color: colors.muted, fontWeight: '600' }, bottomTabSelected: { color: colors.accent, fontWeight: '800' },
   content: { flex: 1, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: layout.gutter }, scroll: { paddingBottom: 140, gap: layout.gap }, pageTitle: { ...typography.title, color: colors.text }, heading: { ...typography.heading, color: colors.text, flexShrink: 1 },
   boardScroll: { paddingBottom: 190 },
   directionScroll: { flexGrow: 1 },
@@ -367,7 +355,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   notice: { padding: layout.cardPadding, borderRadius: layout.radius, marginVertical: 8 }, card: { borderRadius: layout.radius, padding: layout.cardPadding, gap: 12 },
   link: { color: colors.accent, fontWeight: '600', fontSize: 14 },
   label: { ...typography.label, color: colors.text, fontWeight: '700' }, stop: { padding: layout.cardPadding, marginBottom: 8 },
-  comingSoon: { padding: layout.cardPadding, gap: layout.gap, alignItems: 'flex-start' }, comingSoonTitle: { ...typography.heading, color: colors.accent },
 });
 
 function useStyles() {
