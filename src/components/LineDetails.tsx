@@ -78,8 +78,8 @@ const occupancyLevels: Record<string, { label: string; level: number }> = {
   MANY_SEATS_AVAILABLE: { label: 'Molti posti liberi', level: 1 },
   FEW_SEATS_AVAILABLE: { label: 'Pochi posti liberi', level: 2 },
   STANDING_ROOM_ONLY: { label: 'Solo posti in piedi', level: 3 },
-  CRUSHED_STANDING_ROOM_ONLY: { label: 'Molto affollato', level: 4 },
-  FULL: { label: 'Pieno', level: 4 },
+  CRUSHED_STANDING_ROOM_ONLY: { label: 'Molto affollato', level: 3 },
+  FULL: { label: 'Pieno', level: 3 },
 };
 
 function BusOccupancy({ vehicle }: { vehicle: Vehicle }) {
@@ -88,16 +88,22 @@ function BusOccupancy({ vehicle }: { vehicle: Vehicle }) {
   const boardingClosed = status === 'NOT_ACCEPTING_PASSENGERS' || status === 'NOT_BOARDABLE';
   const percentage = vehicle.retained ? null : vehicle.occupancyPercentage;
   const measured = percentage == null || boardingClosed ? undefined
-    : { label: percentage === 0 ? 'Vuoto' : `Occupazione ${percentage}%`, level: Math.min(4, Math.ceil(percentage / 25)) };
+    : { label: percentage === 0 ? 'Vuoto' : `Occupazione ${percentage}%`, level: Math.min(3, Math.ceil(percentage * 3 / 100)) };
   const occupancy = (status ? occupancyLevels[status] : undefined) ?? measured;
   const label = occupancy?.label ?? (boardingClosed ? 'Salita non consentita' : 'Affollamento non disponibile');
   return <View style={s.vehicleMeta} accessible accessibilityLabel={occupancy ? `Affollamento: ${label}` : label}>
-    {occupancy
-      ? <View accessible={false} style={s.occupancyBars}>
-          {[1, 2, 3, 4].map(bar => <View key={bar} style={[s.occupancyBar, { height: 4 + bar * 2 }, bar <= occupancy.level && s.occupancyFilled]} />)}
-        </View>
-      : <Text accessible={false} style={s.vehicleSymbol}>{boardingClosed ? '⊘' : '–'}</Text>}
-    <Text style={s.small}>{label}</Text>
+    <View accessible={false} style={s.vehicleIcon}>
+      {occupancy ? <View style={s.occupancyPeople}>
+        {[1, 2, 3].map(person => {
+          const filled = person <= occupancy.level;
+          return <View key={person} style={[s.occupancyPerson, !filled && s.occupancyOutline]}>
+            <View style={[s.occupancyHead, filled && s.occupancyFilled]} />
+            <View style={[s.occupancyBody, filled && s.occupancyFilled]} />
+          </View>;
+        })}
+      </View> : <Text style={s.vehicleSymbol}>{boardingClosed ? '⊘' : '–'}</Text>}
+    </View>
+    <Text style={s.vehicleValue}>{label}</Text>
   </View>;
 }
 
@@ -164,12 +170,17 @@ export function RouteTimeline() {
       {selected && vehicleInfo && [...stop.vehiclesAt, ...stop.vehiclesBefore].some(v => v.id === selected.id) && <GlassSurface accessibilityRole="alert" style={s.vehicleInfo}>
         <View style={s.row}><Text style={[s.heading, s.flex]}>Vettura {selected.vehicleId || 'non disponibile'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Chiudi dettagli autobus" onPress={() => setVehicleInfo(null)}><Text style={s.close}>×</Text></Pressable></View>
         <View style={s.vehicleMeta} accessible accessibilityLabel={`Fermata ${stop.name}`}>
-          <Text accessible={false} style={s.vehicleSymbol}>◎</Text><Text style={s.vehicleStop}>{stop.name}</Text>
+          <View accessible={false} style={s.vehicleIcon}>
+            <View style={s.stopSymbol}>
+              <View style={s.stopSymbolShaft} /><View style={s.stopSymbolArrow} /><View style={s.stopSymbolDot} />
+            </View>
+          </View>
+          <Text style={s.vehicleStop}>{stop.name}</Text>
         </View>
         <BusOccupancy vehicle={selected} />
         <View style={s.vehicleMeta} accessible accessibilityLabel={`${selected.retained ? 'Ultima posizione nota' : 'Rilevazione'}, ore ${measurementTime}`}>
-          <Text accessible={false} style={s.vehicleSymbol}>◷</Text>
-          <Text style={s.small}>{measurementTime}{selected.retained ? ' · Ultima posizione nota' : ''}</Text>
+          <View accessible={false} style={s.vehicleIcon}><Text style={s.vehicleSymbol}>↻</Text></View>
+          <Text style={s.vehicleValue}>{measurementTime}{selected.retained ? ' · Ultima posizione nota' : ''}</Text>
         </View>
         {i === 0 && selected.status === 'STOPPED_AT' && selectedDeparture != null && <Text style={s.expectedTime}>Partenza prevista: {clock(selectedDeparture)}</Text>}
       </GlassSurface>}
@@ -205,11 +216,20 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   busBefore: { position: 'absolute', top: -12, left: 0, right: 0, height: 26 }, busAt: { height: 26, flexGrow: 0, width: '100%' }, busTrack: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   busButton: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
   busImage: { width: 22, height: 18 }, busId: { fontSize: 7, lineHeight: 8, color: colors.accent, maxWidth: 30 },
-  vehicleMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  vehicleSymbol: { width: 24, textAlign: 'center', color: colors.muted, fontSize: 16 },
-  vehicleStop: { ...typography.label, color: colors.text, flexShrink: 1 },
-  occupancyBars: { width: 24, flexDirection: 'row', gap: 2, alignItems: 'flex-end', justifyContent: 'center' },
-  occupancyBar: { width: 4, borderRadius: 1, borderWidth: 1, borderColor: colors.muted },
+  vehicleMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 26 },
+  vehicleIcon: { width: 40, height: 40, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
+  vehicleValue: { ...typography.caption, color: colors.muted, flexShrink: 1 },
+  vehicleSymbol: { color: colors.muted, fontSize: 21, lineHeight: 24 },
+  stopSymbol: { width: 28, height: 15, flexDirection: 'row', alignItems: 'center' },
+  stopSymbolShaft: { width: 13, height: 2, borderRadius: 1, backgroundColor: colors.muted },
+  stopSymbolArrow: { position: 'absolute', left: 7, width: 7, height: 7, borderTopWidth: 2, borderRightWidth: 2, borderColor: colors.muted, transform: [{ rotate: '45deg' }] },
+  stopSymbolDot: { marginLeft: 5, width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: colors.accent },
+  vehicleStop: { ...typography.label, fontWeight: '700', color: colors.text, flex: 1 },
+  occupancyPeople: { flexDirection: 'row', gap: 3, alignItems: 'center' },
+  occupancyPerson: { width: 9, alignItems: 'center', gap: 1 },
+  occupancyOutline: { opacity: 0.75 },
+  occupancyHead: { width: 6, height: 6, borderRadius: 3, borderWidth: 1, borderColor: colors.muted },
+  occupancyBody: { width: 9, height: 8, borderTopLeftRadius: 4, borderTopRightRadius: 4, borderBottomLeftRadius: 2, borderBottomRightRadius: 2, borderWidth: 1, borderColor: colors.muted },
   occupancyFilled: { backgroundColor: colors.accent, borderColor: colors.accent },
   vehicleInfo: { borderRadius: 20, margin: 10, padding: 16, gap: 8 }, link: { color: colors.accent, fontSize: 14, fontWeight: '600' }, close: { fontSize: 28, color: colors.accent, paddingHorizontal: 10 },
 });
