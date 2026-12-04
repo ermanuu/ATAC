@@ -154,7 +154,7 @@ function AppShell() {
       <View style={s.boardSide} />
     </View>}
     {!board && (lineDetail || stopDetail) && <View style={s.fixedHeader}>
-      <BackButton text={departurePage ? 'Torna alla linea' : lineDetail ? 'Cerca linea' : params.fromRouteId && params.fromVariant ? `Torna alla linea ${params.fromLine || ''}`.trimEnd() : 'Cerca fermata'} label={departurePage ? 'Torna alla linea' : lineDetail ? 'Torna a cerca linea' : params.fromRouteId && params.fromVariant ? 'Torna alla linea' : 'Torna a cerca fermata'} onPress={departurePage ? returnFromDepartures : lineDetail ? returnToSearch : returnFromStop} />
+      <BackButton text={departurePage ? 'Torna alla linea' : lineDetail ? 'Cerca linea' : params.fromRouteId && params.fromVariant ? params.fromLine?.trim() || 'Linea' : 'Cerca fermata'} label={departurePage ? 'Torna alla linea' : lineDetail ? 'Torna a cerca linea' : params.fromRouteId && params.fromVariant ? 'Torna alla linea' : 'Torna a cerca fermata'} onPress={departurePage ? returnFromDepartures : lineDetail ? returnToSearch : returnFromStop} />
     </View>}
     <View style={[s.content, home && s.homeContent]}><ScrollView ref={scroll} alwaysBounceVertical refreshControl={stopDetail ? undefined : <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />} keyboardShouldPersistTaps="handled" contentContainerStyle={home ? s.homeScroll : [s.scroll, board && s.boardScroll, lineDetail && !board && !departurePage && s.directionScroll]}>
       <Slot />
