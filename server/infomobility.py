@@ -199,6 +199,7 @@ def empty_metro_line(code):
 def route_destination(name, destinations):
     # A bare terminus, explicit direction, or ordered origin → destination.
     # An unordered pair of termini identifies a line rather than a direction.
+    name = re.sub(r'\s*\(M[ABC](?:1)?(?:-M[ABC](?:1)?)*\)', '', name, flags=re.I)
     for destination in destinations:
         end = r'(?:\s*[/–-]\s*Fori Imperiali)?' if destination == 'Colosseo' else ''
         target = re.escape(destination) + end
@@ -252,9 +253,10 @@ def parse_metro_lines(rows):
         for route in row.get('Routes', []) if isinstance(row.get('Routes'), list) else []:
             if not isinstance(route, dict) or not isinstance(route.get('Schedule'), dict) or route['Schedule'].get('IsOn') is not True: continue
             name, status = plain_text(route.get('Name')), plain_text(route.get('StatusName'))
-            description = plain_text(route.get('Description'))
+            notes = (plain_text(route.get(field)) for field in ('Description', 'Note'))
+            description = '\n'.join(dict.fromkeys(note for note in notes if note and note != '-'))
             detail = ': '.join(value for value in (name, status) if value)
-            if description and description != '-': detail += ('\n' if detail else '') + description
+            if description: detail += ('\n' if detail else '') + description
             if detail: details.append(detail)
             destination = route_destination(name, _METRO_DESTINATIONS[code])
             if destination:
@@ -262,7 +264,7 @@ def parse_metro_lines(rows):
                 if status:
                     route_status, label = _ROUTE_STATUSES.get(status.casefold(), 'unknown'), status
                 entry = {'destination': destination, 'status': route_status, 'label': label,
-                         'detail': description if description != '-' else ''}
+                         'detail': description}
                 matches.setdefault(destination, []).append(entry)
         line['directions'] = [matches[direction['destination']][0]
                               if len(matches.get(direction['destination'], [])) == 1 else direction

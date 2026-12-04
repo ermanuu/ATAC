@@ -160,6 +160,23 @@ class MetroTests(unittest.TestCase):
                          [['delays', 'regular'], ['unknown', 'suspended'],
                           ['unknown', 'unknown'], ['unknown', 'regular']])
 
+    def test_widget_station_suffixes_preserve_direction_and_service_notes(self):
+        destinations = {
+            'A': ('BATTISTINI (MA)', 'ANAGNINA (MA)'),
+            'B': ('REBIBBIA (MB)', 'LAURENTINA (MB-MB1)'),
+            'B1': ('JONIO (MB1)', 'LAURENTINA (MB-MB1)'),
+        }
+        active = {'Schedule': {'IsOn': True}, 'Description': '-'}
+        result = self.metro([metro_line(code, Routes=[
+            active | {'Name': f'{second} - {first}', 'StatusName': 'Chiusa',
+                      'Note': '<p>Causa sciopero</p>'},
+            active | {'Name': f'{first} - {second}', 'StatusName': 'Regolare'},
+        ]) for code, (first, second) in destinations.items()])
+        for line in result['lines'][:3]:
+            self.assertEqual([route['status'] for route in line['directions']], ['suspended', 'regular'])
+            self.assertEqual(line['directions'][0]['detail'], 'Causa sciopero')
+        self.assertIsNone(result['sourceUpdate'])
+
     def test_conflicting_routes_do_not_set_a_direction_status(self):
         route = {'Name': 'Verso Battistini', 'Schedule': {'IsOn': True}}
         line = self.metro([metro_line(Routes=[route | {'StatusName': 'Regolare'},
