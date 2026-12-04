@@ -9,7 +9,6 @@ import time
 
 SOURCE = 'https://www.atac.roma.it/'
 MAX_SIZE = 4 * 1024 * 1024
-MAX_AGE = 300
 UNAVAILABLE = 'Fonte Metro temporaneamente non verificabile. Riprova tra poco.'
 
 
@@ -45,7 +44,7 @@ def read_snapshot(path, *, now=None):
     if not isinstance(rows, list) or not rows:
         rows = None
     available = bool(rows is not None and fetched is not None and checked is not None
-                     and fetched <= checked and now - fetched <= MAX_AGE
+                     and fetched <= checked
                      and value.get('available') is True and not value.get('error'))
     return empty | {'data': rows, 'timestamp': fetched, 'checkedAt': checked,
                     'available': available, 'stale': rows is not None and not available,
@@ -62,7 +61,7 @@ def write_snapshot(path, rows=None, *, fetched_at=None, now=None):
         if not isinstance(rows, list) or not rows:
             raise ValueError('Snapshot Metro senza linee')
         fetched_at = now if fetched_at is None else _timestamp(fetched_at, now)
-        if fetched_at is None or now - fetched_at > MAX_AGE:
+        if fetched_at is None:
             raise ValueError('Data della verifica Metro non valida')
     else:
         rows, fetched_at = previous['data'], previous['timestamp']

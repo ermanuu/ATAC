@@ -1,7 +1,13 @@
 export type SourceState = { available: boolean; partial?: boolean; stale: boolean; refreshing: boolean; timestamp: number | null; error?: string };
 export type Bulletin = { id: string; title: string; text: string; summary: string; url: string; source: string; section: string; category: string; publishedAt: number | null; updatedAt: number | null; lines: string[]; live: boolean };
-export type MetroLine = { code: string; name: string; status: 'regular' | 'delays' | 'modified' | 'suspended' | 'unknown'; label: string; detail: string; url: string; publishedAt: number | null };
-export type MetroData = SourceState & { lines: MetroLine[]; source: string; sourceUrl: string; sourceTimestamp: number | null };
+export type MetroDirection = {
+  destination: string;
+  status: 'regular' | 'delays' | 'modified' | 'suspended' | 'unknown';
+  label: string;
+  detail: string;
+};
+export type MetroLine = { code: string; directions: MetroDirection[]; sourceUpdate: string | null };
+export type MetroData = SourceState & { lines: MetroLine[]; source: string; sourceUrl: string; sourceUpdate: string | null };
 export type NewsData = SourceState & { articles: Bulletin[] };
 export type LineAlertsData = SourceState & { line: string; items: Bulletin[] };
 

@@ -13,9 +13,10 @@ import time
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 
 from . import transit as t
-from .metro_cache import read_snapshot, UNAVAILABLE as METRO_UNAVAILABLE
+from .metro_cache import read_snapshot, write_snapshot, UNAVAILABLE as METRO_UNAVAILABLE
 
 RSM = 'https://romamobilita.it'
 ATAC_HOME = 'https://www.atac.roma.it/'
@@ -173,9 +174,60 @@ _HOME_STATUSES = {
 }
 
 
+_METRO_DESTINATIONS = {
+    'A': ('Battistini', 'Anagnina'),
+    'B': ('Rebibbia', 'Laurentina'),
+    'B1': ('Jonio', 'Laurentina'),
+    'C': ('Pantano', 'Colosseo'),
+}
+_UNKNOWN_METRO = ('unknown', 'Stato non verificabile')
+_ROUTE_STATUSES = {label.casefold(): status for status, label in _HOME_STATUSES.values()}
+_ROUTE_STATUSES.update({
+    'servizio regolare': 'regular', 'rallentamenti': 'delays',
+    'servizio non attivo': 'suspended', 'servizio interrotto': 'suspended',
+})
+
+
 def empty_metro_line(code):
     return {'code': code, 'name': f'Metro {code}', 'status': 'unknown', 'label': 'Stato non verificabile',
-            'detail': '', 'url': ATAC_HOME, 'publishedAt': None}
+            'detail': '', 'url': ATAC_HOME, 'publishedAt': None, 'sourceUpdate': None,
+            'directions': [{'destination': destination, 'status': 'unknown',
+                            'label': 'Non disponibile', 'detail': ''}
+                           for destination in _METRO_DESTINATIONS[code]]}
+
+
+def route_destination(name, destinations):
+    # A bare terminus, explicit direction, or ordered origin → destination.
+    # An unordered pair of termini identifies a line rather than a direction.
+    for destination in destinations:
+        end = r'(?:\s*[/–-]\s*Fori Imperiali)?' if destination == 'Colosseo' else ''
+        target = re.escape(destination) + end
+        if (re.fullmatch(target, name, re.I)
+                or re.search(rf'(?:\bverso\s+|\bdirezione\s*:?\s*|→\s*|->\s*){target}$', name, re.I)
+                or any(re.fullmatch(rf'{re.escape(origin)}\s*[-–]\s*{target}', name, re.I)
+                       for origin in destinations if origin != destination)):
+            return destination
+    return None
+
+
+def metro_source_update(value):
+    """Keep ATAC's wall clock when it supplies only a time of day."""
+    value = re.sub(r'^aggiornat[oa] alle\s+', '', plain_text(value), flags=re.I)
+    if re.fullmatch(r'(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?', value):
+        hour, minute, *_ = value.split(':')
+        return f'{int(hour):02}:{minute}'
+    try:
+        date = datetime.fromisoformat(value)
+    except ValueError:
+        try:
+            date = datetime.strptime(value, '%d/%m/%Y %H:%M')
+        except ValueError:
+            return None
+    if not re.search(r'\d:\d{2}', value):
+        return None
+    if date.tzinfo is not None:
+        date = date.astimezone(ZoneInfo('Europe/Rome'))
+    return date.strftime('%d/%m/%Y alle %H:%M')
 
 
 def parse_metro_lines(rows):
@@ -194,7 +246,9 @@ def parse_metro_lines(rows):
             continue
         if row.get('IsOn') is True:
             line['status'], line['label'] = _HOME_STATUSES.get(str(row.get('Status')), ('unknown', 'Stato non verificabile'))
+        line['sourceUpdate'] = metro_source_update(row.get('LastUpdate'))
         details = []
+        matches = {}
         for route in row.get('Routes', []) if isinstance(row.get('Routes'), list) else []:
             if not isinstance(route, dict) or not isinstance(route.get('Schedule'), dict) or route['Schedule'].get('IsOn') is not True: continue
             name, status = plain_text(route.get('Name')), plain_text(route.get('StatusName'))
@@ -202,31 +256,50 @@ def parse_metro_lines(rows):
             detail = ': '.join(value for value in (name, status) if value)
             if description and description != '-': detail += ('\n' if detail else '') + description
             if detail: details.append(detail)
+            destination = route_destination(name, _METRO_DESTINATIONS[code])
+            if destination:
+                route_status, label = _HOME_STATUSES.get(str(route.get('Status')), _UNKNOWN_METRO)
+                if status:
+                    route_status, label = _ROUTE_STATUSES.get(status.casefold(), 'unknown'), status
+                entry = {'destination': destination, 'status': route_status, 'label': label,
+                         'detail': description if description != '-' else ''}
+                matches.setdefault(destination, []).append(entry)
+        line['directions'] = [matches[direction['destination']][0]
+                              if len(matches.get(direction['destination'], [])) == 1 else direction
+                              for direction in line['directions']]
         line['detail'] = '\n\n'.join(details)[:30000]
         found[code] = line
     if not found: raise ValueError('Stato Metro assente dalla fonte ATAC')
     return [found.get(code, empty_metro_line(code)) for code in METRO_LINES]
 
 
-def fetch_metro():
+def fetch_metro(snapshot_path=None):
     # The saved home HTML identifies this public JSON POST. Never use that
     # saved snapshot as current service status or infer it from RSS news.
-    return parse_metro_lines(json.loads(download(ATAC_METRO, {'languageName': 'it'})))
+    rows = json.loads(download(ATAC_METRO, {'languageName': 'it'}))
+    lines = parse_metro_lines(rows)
+    if snapshot_path is not None:
+        try:
+            write_snapshot(snapshot_path, rows)
+        except (OSError, ValueError):
+            pass  # The latest successful response remains in memory.
+    return lines
 
 
 class OfficialSource:
     """Share downloads; a slow refresh never blocks readers of a cached snapshot."""
-    def __init__(self, loader, ttl=60):
-        self.loader, self.ttl = loader, ttl
+    def __init__(self, loader, ttl=60, max_age=300):
+        self.loader, self.ttl, self.max_age = loader, ttl, max_age
         self.lock = threading.Lock()
         self.value = None
         self.success = self.attempt = self.deadline = 0
         self.error, self.pending = '', False
 
     def snapshot(self):
+        expired = self.max_age is not None and time.time() - self.success > self.max_age
         return {'data': self.value, 'timestamp': self.success or None, 'checkedAt': self.attempt or None,
-                'available': self.value is not None and not self.error and time.time() - self.success <= 300,
-                'stale': self.value is not None and (bool(self.error) or time.time() - self.success > 300),
+                'available': self.value is not None and not self.error and not expired,
+                'stale': self.value is not None and (bool(self.error) or expired),
                 'error': self.error, 'refreshing': self.pending}
 
     def read(self, refresh=False):
@@ -255,7 +328,8 @@ class OfficialSource:
 
 _sources = {kind: OfficialSource(lambda kind=kind: fetch_articles(kind)) for kind in SOURCES}
 _sources['atac'] = OfficialSource(lambda: rss_entries(download(ATAC_FEED)))
-_sources['atac-metro'] = OfficialSource(fetch_metro)
+_DIRECT_METRO_SNAPSHOT = t.DATA / 'metro-direct.json'
+_sources['atac-metro'] = OfficialSource(lambda: fetch_metro(_DIRECT_METRO_SNAPSHOT), max_age=None)
 
 
 def news(refresh=False):
@@ -298,12 +372,20 @@ def metro(refresh=False):
                 source.update(data=None, timestamp=None, available=False, stale=False, error=METRO_UNAVAILABLE)
     else:
         source = _sources['atac-metro'].read(refresh)
+        if source['data'] is None:
+            saved = read_snapshot(_DIRECT_METRO_SNAPSHOT)
+            if saved['data'] is not None:
+                try:
+                    source.update(data=parse_metro_lines(saved['data']), timestamp=saved['timestamp'],
+                                  available=False, stale=True)
+                except ValueError:
+                    pass
     lines = source['data'] or [empty_metro_line(code) for code in METRO_LINES]
-    if not source['available']:
-        lines = [line | {'status': 'unknown', 'label': 'Stato non verificabile'} for line in lines]
+    updates = {line['sourceUpdate'] for line in lines}
     return {k: v for k, v in source.items() if k != 'data'} | {
         'partial': source['available'] and any(line['status'] == 'unknown' for line in lines),
-        'sourceTimestamp': None, 'lines': lines, 'source': 'ATAC', 'sourceUrl': ATAC_HOME}
+        'sourceTimestamp': None, 'sourceUpdate': next(iter(updates)) if len(updates) == 1 else None,
+        'lines': lines, 'source': 'ATAC', 'sourceUrl': ATAC_HOME}
 
 
 def line_alerts(route_id, refresh=False):

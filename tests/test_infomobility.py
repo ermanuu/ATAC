@@ -144,6 +144,28 @@ class MetroTests(unittest.TestCase):
         row = self.metro([metro_line(Routes=routes)])['lines'][0]
         self.assertEqual(row['detail'], 'Anagnina & Battistini: Regolare\n\nDirezione opposta: Servizio modificato\nStazione chiusa')
 
+    def test_directions_use_their_own_active_atac_routes(self):
+        active = {'Schedule': {'IsOn': True}}
+        result = self.metro([
+            metro_line('A', Routes=[
+                active | {'Name': 'Anagnina → Battistini', 'StatusName': 'Rallentata'},
+                active | {'Name': 'Battistini - Anagnina', 'StatusName': 'Regolare'},
+                {'Name': 'Verso Battistini', 'StatusName': 'Chiusa', 'Schedule': {'IsOn': False}},
+            ]),
+            metro_line('B', Routes=[active | {'Name': 'Direzione Laurentina', 'Status': 4}]),
+            metro_line('B1', Routes=[active | {'Name': 'Jonio &amp; Laurentina', 'StatusName': 'Regolare'}]),
+            metro_line('C', Routes=[active | {'Name': 'Verso Colosseo - Fori Imperiali', 'StatusName': 'Regolare'}]),
+        ])
+        self.assertEqual([[d['status'] for d in line['directions']] for line in result['lines']],
+                         [['delays', 'regular'], ['unknown', 'suspended'],
+                          ['unknown', 'unknown'], ['unknown', 'regular']])
+
+    def test_conflicting_routes_do_not_set_a_direction_status(self):
+        route = {'Name': 'Verso Battistini', 'Schedule': {'IsOn': True}}
+        line = self.metro([metro_line(Routes=[route | {'StatusName': 'Regolare'},
+                                             route | {'StatusName': 'Chiusa'}])])['lines'][0]
+        self.assertEqual(line['directions'][0]['status'], 'unknown')
+
     def test_bad_top_level_and_empty_or_unrelated_data_are_source_errors(self):
         for rows in [None, {}, {'ErrorId': 'upstream-error'}, [], [None, {}], [metro_line(Code='CENTOCELLE')]]:
             with self.subTest(rows=rows), self.assertRaises(ValueError): info.parse_metro_lines(rows)
@@ -164,10 +186,10 @@ class MetroTests(unittest.TestCase):
         response.read.assert_called_once_with(4 * 1024 * 1024 + 1)
         self.assertEqual(result[0]['status'], 'regular')
 
-    def test_failed_verification_removes_current_status_without_mutating_cache(self):
+    def test_failed_verification_retains_last_known_status(self):
         result = self.metro([metro_line()], available=False, stale=True)
         self.assertFalse(result['available']); self.assertTrue(result['stale'])
-        self.assertTrue(all(row['status'] == 'unknown' for row in result['lines']))
+        self.assertEqual(result['lines'][0]['status'], 'regular')
 
     def test_captcha_or_server_errors_do_not_turn_a_failed_source_into_live_status(self):
         for body in [b'<html><title>Radware Captcha Page</title></html>', b'{"ErrorId":"failed"}', b'[]']:
@@ -178,7 +200,7 @@ class MetroTests(unittest.TestCase):
                 self.assertIsNone(result['timestamp'])
                 self.assertTrue(all(row['status'] == 'unknown' for row in result['lines']))
 
-    def test_failed_refresh_retains_details_and_original_time_but_not_green_status(self):
+    def test_failed_refresh_retains_details_status_and_original_time(self):
         route = {'Name': 'Direzione Battistini', 'StatusName': 'Regolare', 'Schedule': {'IsOn': True}}
         with patch.object(info, 'download', return_value=json.dumps([metro_line(Routes=[route])]).encode()) as fetch:
             source = info.OfficialSource(info.fetch_metro)
@@ -190,7 +212,7 @@ class MetroTests(unittest.TestCase):
             self.assertEqual(failed['timestamp'], first['timestamp'])
             self.assertEqual(failed['lines'][0]['detail'], first['lines'][0]['detail'])
             self.assertFalse(failed['available']); self.assertTrue(failed['stale'])
-            self.assertEqual(failed['lines'][0]['status'], 'unknown')
+            self.assertEqual(failed['lines'][0]['directions'][0]['status'], 'regular')
             self.assertEqual(source.value[0]['status'], 'regular')
 
 

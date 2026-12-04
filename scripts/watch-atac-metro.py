@@ -39,7 +39,7 @@ def unavailable(output):
     try:
         write_snapshot(output)
     except (OSError, ValueError):
-        print('Snapshot non aggiornabile; resta applicata la scadenza dei dati.', flush=True)
+        print('Snapshot Metro non aggiornabile.', flush=True)
 
 
 def watch_widget(browser, profile, output, *, executable=None, home=SOURCE,

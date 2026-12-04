@@ -105,7 +105,7 @@ def main():
             try:
                 writer(args.output)
             except (OSError, ValueError):
-                print('Impossibile aggiornare lo snapshot Metro; il backend ne applicherà la scadenza.', file=sys.stderr)
+                print('Impossibile aggiornare lo snapshot Metro.', file=sys.stderr)
         print(message, file=sys.stderr)
         return code
 

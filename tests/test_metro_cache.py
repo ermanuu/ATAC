@@ -42,27 +42,31 @@ class MetroCacheTests(unittest.TestCase):
         self.assertEqual(result['lines'][0]['detail'], 'Direzione A: Regolare')
         self.assertEqual(result['sourceUrl'], 'https://www.atac.roma.it/')
 
-    def test_api_reads_and_file_mtime_cannot_renew_an_expired_download(self):
-        cache.write_snapshot(self.path, rows(), now=NOW)
-        os.utime(self.path, (NOW + 999, NOW + 999))
-        boundary = self.metro(NOW + cache.MAX_AGE)
-        expired = self.metro(NOW + cache.MAX_AGE + 1)
-        self.assertTrue(boundary['available'])
-        self.assertFalse(expired['available']); self.assertTrue(expired['stale'])
-        self.assertEqual(expired['timestamp'], NOW)
-        self.assertTrue(all(line['status'] == 'unknown' for line in expired['lines']))
-        self.assertIn('Direzione A', expired['lines'][0]['detail'])
-        self.assertEqual(self.metro(NOW + 1000)['timestamp'], NOW)
+    def test_snapshot_retains_original_download_and_atac_time_indefinitely(self):
+        sample = rows()
+        for row in sample:
+            row['LastUpdate'] = '15:55'
+        cache.write_snapshot(self.path, sample, now=NOW)
+        os.utime(self.path, (NOW + 86400, NOW + 86400))
+        result = self.metro(NOW + 86400)
+        self.assertTrue(result['available'])
+        self.assertFalse(result['stale'])
+        self.assertEqual(result['timestamp'], NOW)
+        self.assertEqual(result['sourceUpdate'], '15:55')
+        self.assertEqual(result['lines'][0]['status'], 'regular')
 
-    def test_failed_poll_immediately_neutralizes_recently_regular_service(self):
-        cache.write_snapshot(self.path, rows(), now=NOW)
+    def test_failed_poll_retains_direction_status_as_last_known(self):
+        sample = rows()
+        sample[0]['Routes'][0]['Name'] = 'Direzione Battistini'
+        cache.write_snapshot(self.path, sample, now=NOW)
         cache.write_snapshot(self.path, now=NOW + 30)
-        result = self.metro(NOW + 30)
-        self.assertFalse(result['available']); self.assertTrue(result['stale'])
+        result = self.metro(NOW + 86400)
+        self.assertFalse(result['available'])
+        self.assertTrue(result['stale'])
         self.assertEqual(result['timestamp'], NOW)
         self.assertEqual(result['checkedAt'], NOW + 30)
-        self.assertTrue(all(line['status'] == 'unknown' for line in result['lines']))
-        self.assertIn('Direzione A', result['lines'][0]['detail'])
+        self.assertEqual(result['lines'][0]['directions'][0]['status'], 'regular')
+        self.assertEqual(result['lines'][0]['directions'][1]['status'], 'unknown')
 
     def test_new_success_recovers_after_captcha_failure(self):
         cache.write_snapshot(self.path, rows(), now=NOW)
@@ -116,6 +120,20 @@ class MetroCacheTests(unittest.TestCase):
             with self.assertRaises(OSError): cache.write_snapshot(self.path, now=NOW + 10)
         self.assertEqual(self.path.read_bytes(), previous)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
+    def test_direct_mode_recovers_saved_download_with_empty_memory(self):
+        sample = rows()
+        sample[0]['Routes'][0]['Name'] = 'Direzione Battistini'
+        with patch.object(info, 'download', return_value=json.dumps(sample).encode()):
+            info.fetch_metro(self.path)
+        with patch.dict(os.environ, {'ATAC_METRO_SNAPSHOT': ''}), \
+             patch.object(info, '_DIRECT_METRO_SNAPSHOT', self.path), \
+             patch.object(info, 'download', side_effect=ValueError('Fonte non disponibile')), \
+             patch.dict(info._sources, {'atac-metro': info.OfficialSource(info.fetch_metro, max_age=None)}):
+            result = info.metro()
+        self.assertTrue(result['stale'])
+        self.assertFalse(result['available'])
+        self.assertEqual(result['lines'][0]['directions'][0]['status'], 'regular')
 
     def test_oversized_snapshot_is_rejected(self):
         self.path.write_bytes(b' ' * (cache.MAX_SIZE + 1))

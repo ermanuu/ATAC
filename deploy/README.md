@@ -216,8 +216,9 @@ curl -fsS http://127.0.0.1:8000/api/metro
 systemctl status romabus-metro-browser.service --no-pager
 ```
 
-La risposta deve indicare `available: true` con i quattro stati e l'orario
-della verifica. Il client consulta questa risposta ogni 30 secondi. Anche
+La risposta deve indicare `available: true` e contenere le quattro linee.
+Ogni linea riporta le proprie direzioni. `timestamp` è l’ora del download,
+`sourceUpdate` l’orario dichiarato da ATAC quando disponibile. Il client consulta questa risposta ogni 30 secondi. Anche
 `fresh=1` rilegge il file già disponibile: il nuovo download ATAC viene
 eseguito dal widget nel browser mantenuto aperto. Non dipende da MobaXterm
 o da una sessione SSH aperta.
@@ -225,11 +226,10 @@ o da una sessione SSH aperta.
 ### Scadenza della sessione e nuova verifica manuale
 
 In caso di CAPTCHA, HTML, errore di rete o formato inatteso, la raccolta
-scrive `available: false` conservando data e dettagli dell'ultimo successo.
-Il backend mostra subito gli stati come non verificabili. Se il lettore si
-ferma o non riesce a scrivere il file, la copia scade comunque dopo cinque
-minuti dalla lettura originale, anche se viene riletta o copiata. Il browser
-non risolve automaticamente nuove verifiche. Dalla sessione MobaXterm con
+scrive `available: false` conservando gli stati, i dettagli e gli orari
+dell’ultima lettura riuscita. La pagina continua a mostrare l’ultimo stato
+salvato senza scadenza automatica. Il browser richiede un intervento
+manuale per completare un nuovo CAPTCHA. Dalla sessione MobaXterm con
 X11 attivo, eseguire il comando di ripristino:
 
 ```sh
