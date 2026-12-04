@@ -11,6 +11,13 @@ export type MetroData = SourceState & { lines: MetroLine[]; source: string; sour
 export type NewsData = SourceState & { articles: Bulletin[] };
 export type LineAlertsData = SourceState & { line: string; items: Bulletin[] };
 
+export function publicServiceText(value: string) {
+  return value
+    .replace(/(?:https?:\/\/)?(?:www\.)?atac\.roma\.it\b[^\s<>"']*/gi, '')
+    .replace(/\bATAC(?:[ \t]+S\.p\.A\.)?(?!\w)/gi, 'gestore del servizio')
+    .trim();
+}
+
 export function publicationDate(value: number | null) {
   return value ? new Date(value * 1000).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 }

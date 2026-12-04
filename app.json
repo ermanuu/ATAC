@@ -4,7 +4,7 @@
     "slug": "romabus",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/atac-app-icon.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false
@@ -18,7 +18,7 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/atac-app-icon.png",
+      "favicon": "./assets/icon.png",
       "output": "single"
     },
     "scheme": "romabus",

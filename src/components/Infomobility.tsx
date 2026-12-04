@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, RequestState, useData } from '../../App';
-import { sourceMessage, type MetroData, type MetroDirection, type MetroLine, type NewsData } from '../lib/infomobility';
+import { publicServiceText, sourceMessage, type MetroData, type MetroDirection, type MetroLine, type NewsData } from '../lib/infomobility';
 import { GlassSurface } from '../ui/Glass';
 import { useTheme, type ThemeColors } from '../ui/Theme';
 import { UpdateStatus } from '../ui/UpdateStatus';
@@ -22,7 +22,7 @@ export function Metro() {
       </Pressable>
     </View>
     {data && <Text style={s.caption}>
-      {data.sourceUpdate ? `Ultimo aggiornamento ATAC: ${data.sourceUpdate}` : 'Ultimo aggiornamento ATAC non disponibile'}
+      {data.sourceUpdate ? `Ultimo aggiornamento: ${data.sourceUpdate}` : 'Ultimo aggiornamento non disponibile'}
     </Text>}
     <RequestState state={state} showLoading={!data} />
     {data && [data.lines.slice(0, 2), data.lines.slice(2, 4)].map(lines =>
@@ -30,7 +30,6 @@ export function Metro() {
         {lines.map(line => <MetroCard key={line.code} line={line} colors={colors} styles={s} />)}
       </View>
     )}
-    <OfficialLink url={data?.sourceUrl ?? 'https://www.atac.roma.it/'} label="Stato ufficiale ATAC" />
   </View>;
 }
 
@@ -54,19 +53,21 @@ function Direction({ direction, divided, colors, styles: s }: { direction: Metro
   const [expanded, setExpanded] = useState(false);
   const regular = direction.status === 'regular';
   const color = regular ? colors.live : direction.status === 'unknown' ? colors.muted : colors.accent;
-  const label = regular ? '✓ OK' : direction.label;
+  const statusLabel = publicServiceText(direction.label);
+  const label = regular ? '✓ OK' : statusLabel;
+  const detail = publicServiceText(direction.detail);
   const content = <View style={s.directionRow}>
     <View style={s.destination}>
       <Text style={s.caption}>Verso</Text>
       <Text style={s.terminus}>{direction.destination}</Text>
     </View>
-    <Text accessibilityLabel={direction.label} style={[s.directionStatus, { color }]}>{label}{direction.detail ? expanded ? ' ⌄' : ' ›' : ''}</Text>
+    <Text accessibilityLabel={statusLabel} style={[s.directionStatus, { color }]}>{label}{detail ? expanded ? ' ⌄' : ' ›' : ''}</Text>
   </View>;
   return <View style={divided && s.divider}>
-    {direction.detail
-      ? <Pressable accessibilityRole="button" accessibilityLabel={`Verso ${direction.destination}, ${direction.label}`} accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)}>{content}</Pressable>
+    {detail
+      ? <Pressable accessibilityRole="button" accessibilityLabel={`Verso ${direction.destination}, ${statusLabel}`} accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)}>{content}</Pressable>
       : content}
-    {!!direction.detail && expanded && <Text style={s.caption}>{direction.detail}</Text>}
+    {!!detail && expanded && <Text style={s.caption}>{detail}</Text>}
   </View>;
 }
 

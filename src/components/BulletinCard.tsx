@@ -2,7 +2,7 @@ import { Link } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Bulletin } from '../lib/infomobility';
-import { publicationDate } from '../lib/infomobility';
+import { publicServiceText, publicationDate } from '../lib/infomobility';
 import { GlassSurface } from '../ui/Glass';
 import { useTheme, type ThemeColors } from '../ui/Theme';
 import { layout, typography } from '../ui/design';
@@ -17,13 +17,16 @@ export function BulletinCard({ item, compact = false }: { item: Bulletin; compac
   const s = useMemo(() => createStyles(colors), [colors]);
   const [expanded, setExpanded] = useState(false);
   const date = publicationDate(item.updatedAt || item.publishedAt);
+  const serviceBulletin = item.source.toUpperCase() === 'ATAC' || /^https?:\/\/(?:www\.)?atac\.roma\.it(?:[/:?#]|$)/i.test(item.url);
+  const title = publicServiceText(item.title);
+  const description = publicServiceText(expanded ? item.text || item.summary : item.summary || item.text);
   const content = <>
-    <View style={s.meta}><Text style={s.category}>{item.category.toLocaleUpperCase('it-IT')}</Text><Text style={s.source}>{item.source}{item.live ? ' · Stato del servizio' : ''}</Text></View>
-    <Text style={s.title}>{item.title}</Text>
+    <View style={s.meta}><Text style={s.category}>{item.category.toLocaleUpperCase('it-IT')}</Text><Text style={s.source}>{serviceBulletin ? 'Stato del servizio' : item.source + (item.live ? ' · Stato del servizio' : '')}</Text></View>
+    <Text style={s.title}>{title}</Text>
     {!!date && <Text style={s.date}>{item.updatedAt && item.publishedAt && item.updatedAt > item.publishedAt ? 'Aggiornato' : 'Pubblicato'} il {date}</Text>}
-    {!!(item.text || item.summary) && <Text numberOfLines={expanded ? undefined : compact ? 2 : 3} style={s.description}>{expanded ? item.text || item.summary : item.summary || item.text}</Text>}
-    {item.text.length > 200 && <Pressable accessibilityRole="button" accessibilityLabel={`${expanded ? 'Nascondi' : 'Mostra'} dettaglio: ${item.title}`} accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={s.detailButton}><Text style={s.detailText}>{expanded ? 'Mostra meno' : 'Leggi il dettaglio'}</Text></Pressable>}
-    <OfficialLink url={item.url} label={`Apri su ${item.source}`} />
+    {!!description && <Text numberOfLines={expanded ? undefined : compact ? 2 : 3} style={s.description}>{description}</Text>}
+    {item.text.length > 200 && <Pressable accessibilityRole="button" accessibilityLabel={`${expanded ? 'Nascondi' : 'Mostra'} dettaglio: ${title}`} accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => setExpanded(value => !value)} style={s.detailButton}><Text style={s.detailText}>{expanded ? 'Mostra meno' : 'Leggi il dettaglio'}</Text></Pressable>}
+    {!serviceBulletin && <OfficialLink url={item.url} label={`Apri su ${item.source}`} />}
   </>;
   return compact ? <View style={s.compact}>{content}</View> : <GlassSurface style={s.card}>{content}</GlassSurface>;
 }

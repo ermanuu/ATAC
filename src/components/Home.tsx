@@ -90,7 +90,7 @@ export function Home() {
     </View>
 
     <View style={s.footer}>
-      <Text style={s.disclaimer}>ROMABUS è un progetto indipendente.{'\n'}NON è affiliato, autorizzato o connesso ad ATAC S.p.A. e/o Roma Servizi per la Mobilità.{'\n'}I dati in tempo reale sono open source e forniti ufficialmente da Roma Servizi per la Mobilità.</Text>
+      <Text style={s.disclaimer}>ROMABUS è un progetto indipendente.{'\n'}Non è affiliato ai gestori del trasporto pubblico.{'\n'}I dati in tempo reale sono open source e forniti ufficialmente da Roma Servizi per la Mobilità.</Text>
       <GlassPressable accessibilityRole="button" accessibilityLabel="Apri impostazioni" onPress={() => router.push('/settings')} style={s.settings}>
         <NavIcon kind="settings" active /><Text style={s.settingsText}>Impostazioni</Text><Text accessible={false} style={s.arrow}>›</Text>
       </GlassPressable>
