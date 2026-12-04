@@ -10,7 +10,7 @@ import time
 from urllib.parse import urljoin, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from server.metro_cache import MAX_SIZE, SOURCE, write_snapshot
+from server.metro_cache import MAX_SIZE, SOURCE, browser_valid_time, write_snapshot
 
 ENDPOINT = SOURCE + 'Service/WebService.asmx/GetPrimaryLinesData'
 CODES = ('METROA', 'METROB', 'METROB1', 'METROC')
@@ -95,7 +95,8 @@ def watch_widget(browser, profile, output, *, executable=None, home=SOURCE,
                          and str(row.get('Type')) == '1']
                 if not metro:
                     raise ManualCheck('Linee Metro assenti dalla risposta.')
-                write_snapshot(output, metro, fetched_at=fetched)
+                source_time = browser_valid_time(context, home)
+                write_snapshot(output, metro, fetched_at=fetched, source_time=source_time)
                 samples += 1
                 notify(('READY=1\n' if samples == 1 else '') + 'WATCHDOG=1\nSTATUS=Stato Metro verificato')
                 print(f'Metro: lettura verificata #{samples}.', flush=True)

@@ -32,6 +32,7 @@ class MetroWatchTests(unittest.TestCase):
         self.html_reply = False
         self.interval = True
         self.requests, self.cookies, self.launches, self.homes = [], [], 0, 0
+        self.time_cookies = []
         case = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -52,7 +53,15 @@ class MetroWatchTests(unittest.TestCase):
                 if not case.home_redirect: self.wfile.write(html.encode())
 
             def do_POST(self):
-                case.requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if self.path.endswith('/GetCurrentValidTime'):
+                    case.time_cookies.append(self.headers.get('Cookie', ''))
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(b'{"d":"2026-12-04T15:55:00+01:00"}')
+                    return
+                case.requests.append(payload)
                 case.cookies.append(self.headers.get('Cookie', ''))
                 status = case.responses[min(len(case.requests) - 1, len(case.responses) - 1)]
                 self.send_response(status)
@@ -98,6 +107,8 @@ class MetroWatchTests(unittest.TestCase):
         state = metro_cache.read_snapshot(self.output)
         self.assertTrue(state['available'])
         self.assertEqual(state['data'][1]['Status'], 2)
+        self.assertEqual(state['validTime'], '04/12/2026 alle 15:55')
+        self.assertEqual(self.time_cookies, ['session=fixture'] * 2)
         self.assertEqual(sum('READY=1' in call.args[0] for call in notify.call_args_list), 1)
 
     def test_temporary_error_recovers_without_reopening_browser(self):

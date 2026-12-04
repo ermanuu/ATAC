@@ -55,6 +55,14 @@ class MetroCacheTests(unittest.TestCase):
         self.assertEqual(result['sourceUpdate'], '15:55')
         self.assertEqual(result['lines'][0]['status'], 'regular')
 
+    def test_widget_valid_time_is_separate_from_download_and_survives_failed_collection(self):
+        cache.write_snapshot(self.path, rows(), fetched_at=NOW - 5, now=NOW,
+                             source_time=cache.valid_time({'d': '2026-12-04T14:55:00Z'}))
+        cache.write_snapshot(self.path, now=NOW + 15)
+        result = self.metro(NOW + 15)
+        self.assertEqual(result['timestamp'], NOW - 5)
+        self.assertEqual(result['sourceUpdate'], '04/12/2026 alle 15:55')
+
     def test_latest_source_update_uses_atac_dates_across_lines(self):
         sample = rows()
         sample[0]['LastUpdate'] = '30/11/2026 23:55'

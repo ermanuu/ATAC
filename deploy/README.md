@@ -218,7 +218,7 @@ systemctl status romabus-metro-browser.service --no-pager
 
 La risposta deve indicare `available: true` e contenere le quattro linee.
 Ogni linea riporta le proprie direzioni. `timestamp` è l’ora del download,
-`sourceUpdate` l’orario dichiarato da ATAC quando disponibile. Il client consulta questa risposta ogni 30 secondi. Anche
+`sourceUpdate` l’orario dichiarato da ATAC tramite `GetCurrentValidTime` quando disponibile. Il client consulta questa risposta ogni 30 secondi. Anche
 `fresh=1` rilegge il file già disponibile: il nuovo download ATAC viene
 eseguito dal widget nel browser mantenuto aperto. Non dipende da MobaXterm
 o da una sessione SSH aperta.

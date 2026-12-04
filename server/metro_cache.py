@@ -1,15 +1,75 @@
 """Atomic public Metro snapshots shared by the browser collector and the API."""
+from datetime import datetime
 import json
 import math
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
+from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 
 SOURCE = 'https://www.atac.roma.it/'
 MAX_SIZE = 4 * 1024 * 1024
 UNAVAILABLE = 'Fonte Metro temporaneamente non verificabile. Riprova tra poco.'
+
+
+VALID_TIME = 'Service/WebService.asmx/GetCurrentValidTime'
+
+
+def valid_time(value):
+    """Normalize an explicitly published date or wall-clock time."""
+    if isinstance(value, dict):
+        value = next((value[key] for key in ('d', 'CurrentValidTime', 'ValidTime', 'DateTime')
+                      if key in value), None)
+        if isinstance(value, dict):
+            return valid_time(value)
+    if not isinstance(value, str):
+        return None
+    value = re.sub(r'^aggiornat[oa] alle\s+', '', value.strip(), flags=re.I)
+    if re.fullmatch(r'(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?', value):
+        hour, minute, *_ = value.split(':')
+        return f'{int(hour):02}:{minute}'
+    try:
+        milliseconds = re.fullmatch(r'/Date\((-?\d{1,15})(?:[+-]\d{4})?\)/', value)
+        if milliseconds:
+            date = datetime.fromtimestamp(int(milliseconds[1]) / 1000, ZoneInfo('Europe/Rome'))
+        elif re.search(r'\d:\d{2}', value):
+            try:
+                date = datetime.fromisoformat(value)
+            except ValueError:
+                local = value.replace(' alle ', ' ')
+                clock = '%H:%M:%S' if local.count(':') == 2 else '%H:%M'
+                date = datetime.strptime(local, f'%d/%m/%Y {clock}')
+        else:
+            return None
+        if date.tzinfo is not None:
+            date = date.astimezone(ZoneInfo('Europe/Rome'))
+        return date.strftime('%d/%m/%Y alle %H:%M')
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def browser_valid_time(context, home):
+    """Read the public timestamp with the widget's existing browser session."""
+    from playwright.sync_api import Error as BrowserError
+
+    try:
+        response = context.request.post(urljoin(home, VALID_TIME), data={}, timeout=4000, max_redirects=0)
+        try:
+            if not response.ok:
+                return None
+            try:
+                value = response.json()
+            except ValueError:
+                value = response.text()
+            return valid_time(value)
+        finally:
+            response.dispose()
+    except BrowserError:
+        return None
 
 
 def _document(path):
@@ -33,7 +93,7 @@ def read_snapshot(path, *, now=None):
     """Reading/copying a file never renews the time of the original download."""
     now = time.time() if now is None else now
     empty = {'data': None, 'timestamp': None, 'checkedAt': None, 'available': False,
-             'stale': False, 'refreshing': False, 'error': UNAVAILABLE}
+             'stale': False, 'refreshing': False, 'error': UNAVAILABLE, 'validTime': None}
     try:
         value = _document(path)
     except (OSError, ValueError, TypeError):
@@ -48,10 +108,11 @@ def read_snapshot(path, *, now=None):
                      and value.get('available') is True and not value.get('error'))
     return empty | {'data': rows, 'timestamp': fetched, 'checkedAt': checked,
                     'available': available, 'stale': rows is not None and not available,
-                    'error': '' if available else UNAVAILABLE}
+                    'error': '' if available else UNAVAILABLE,
+                    'validTime': valid_time(value.get('validTime')) if rows else None}
 
 
-def write_snapshot(path, rows=None, *, fetched_at=None, now=None):
+def write_snapshot(path, rows=None, *, fetched_at=None, source_time=None, now=None):
     """A failed collection preserves old details and dates, and removes live status."""
     path = Path(path)
     now = time.time() if now is None else now
@@ -64,9 +125,9 @@ def write_snapshot(path, rows=None, *, fetched_at=None, now=None):
         if fetched_at is None:
             raise ValueError('Data della verifica Metro non valida')
     else:
-        rows, fetched_at = previous['data'], previous['timestamp']
+        rows, fetched_at, source_time = previous['data'], previous['timestamp'], previous['validTime']
     value = {'version': 1, 'sourceUrl': SOURCE, 'rows': rows, 'fetchedAt': fetched_at,
-             'checkedAt': now, 'available': success, 'error': '' if success else UNAVAILABLE}
+             'checkedAt': now, 'validTime': valid_time(source_time), 'available': success, 'error': '' if success else UNAVAILABLE}
     body = json.dumps(value, ensure_ascii=False, allow_nan=False).encode()
     if len(body) > MAX_SIZE:
         raise ValueError('Snapshot Metro troppo grande')

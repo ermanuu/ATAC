@@ -18,7 +18,7 @@ ENDPOINT = HOME + 'Service/WebService.asmx/GetPrimaryLinesData'
 CODES = ('METROA', 'METROB', 'METROB1', 'METROC')
 
 
-def read_widget(browser_type, profile, *, headed=False, manual=False, include_rows=False, executable=None,
+def read_widget(browser_type, profile, *, headed=False, manual=False, include_rows=False, executable=None, read_source_time=None,
                 home=HOME, endpoint=ENDPOINT, timeout=45000, manual_timeout=180000):
     """Observe the widget's POST; never submit/solve a security challenge."""
     from playwright.sync_api import TimeoutError as BrowserTimeout
@@ -78,6 +78,8 @@ def read_widget(browser_type, profile, *, headed=False, manual=False, include_ro
         result = {'http': response.status, 'type': content_type, 'lines': lines}
         if include_rows:
             result.update(rows=metro, fetchedAt=fetched_at)
+        if read_source_time:
+            result['sourceUpdate'] = read_source_time(context, home)
         return result
 
 
@@ -90,12 +92,13 @@ def main():
     args = parser.parse_args()
     if args.manual and not args.headed:
         parser.error('--manual richiede --headed e una sessione X11 attiva.')
-    writer = None
+    writer = read_source_time = None
     if args.output:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         try:
-            from server.metro_cache import write_snapshot
+            from server.metro_cache import browser_valid_time, write_snapshot
             writer = write_snapshot
+            read_source_time = browser_valid_time
         except ImportError:
             print('Per --output usa scripts/check-atac-browser.py dal checkout aggiornato di ROMABUS.', file=sys.stderr)
             return 2
@@ -116,9 +119,9 @@ def main():
     try:
         with sync_playwright() as playwright:
             result = read_widget(playwright.firefox, args.profile, headed=args.headed, manual=args.manual,
-                                 include_rows=bool(args.output))
+                                 include_rows=bool(args.output), read_source_time=read_source_time)
         if writer:
-            writer(args.output, result.pop('rows'), fetched_at=result.pop('fetchedAt'))
+            writer(args.output, result.pop('rows'), fetched_at=result.pop('fetchedAt'), source_time=result.get('sourceUpdate'))
     except (EOFError, KeyboardInterrupt):
         return fail('Verifica manuale interrotta; accesso automatico non verificato.', 1)
     except ValueError as error:

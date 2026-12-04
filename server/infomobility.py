@@ -13,10 +13,9 @@ import time
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
-from zoneinfo import ZoneInfo
 
 from . import transit as t
-from .metro_cache import read_snapshot, write_snapshot, UNAVAILABLE as METRO_UNAVAILABLE
+from .metro_cache import read_snapshot, write_snapshot, valid_time, VALID_TIME, UNAVAILABLE as METRO_UNAVAILABLE
 
 RSM = 'https://romamobilita.it'
 ATAC_HOME = 'https://www.atac.roma.it/'
@@ -211,26 +210,6 @@ def route_destination(name, destinations):
     return None
 
 
-def metro_source_update(value):
-    """Keep ATAC's wall clock when it supplies only a time of day."""
-    value = re.sub(r'^aggiornat[oa] alle\s+', '', plain_text(value), flags=re.I)
-    if re.fullmatch(r'(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?', value):
-        hour, minute, *_ = value.split(':')
-        return f'{int(hour):02}:{minute}'
-    try:
-        date = datetime.fromisoformat(value)
-    except ValueError:
-        try:
-            date = datetime.strptime(value, '%d/%m/%Y %H:%M')
-        except ValueError:
-            return None
-    if not re.search(r'\d:\d{2}', value):
-        return None
-    if date.tzinfo is not None:
-        date = date.astimezone(ZoneInfo('Europe/Rome'))
-    return date.strftime('%d/%m/%Y alle %H:%M')
-
-
 def parse_metro_lines(rows):
     """Read the same line status fields and active directions as ATAC's home widget."""
     if not isinstance(rows, list): raise ValueError('Formato stato Metro non riconosciuto')
@@ -247,7 +226,7 @@ def parse_metro_lines(rows):
             continue
         if row.get('IsOn') is True:
             line['status'], line['label'] = _HOME_STATUSES.get(str(row.get('Status')), ('unknown', 'Stato non verificabile'))
-        line['sourceUpdate'] = metro_source_update(row.get('LastUpdate'))
+        line['sourceUpdate'] = valid_time(plain_text(row.get('LastUpdate')))
         details = []
         matches = {}
         for route in row.get('Routes', []) if isinstance(row.get('Routes'), list) else []:
@@ -278,11 +257,25 @@ def parse_metro_lines(rows):
 def fetch_metro(snapshot_path=None):
     # The saved home HTML identifies this public JSON POST. Never use that
     # saved snapshot as current service status or infer it from RSS news.
-    rows = json.loads(download(ATAC_METRO, {'languageName': 'it'}))
+    body = download(ATAC_METRO, {'languageName': 'it'})
+    fetched_at = time.time()
+    rows = json.loads(body)
     lines = parse_metro_lines(rows)
     if snapshot_path is not None:
         try:
-            write_snapshot(snapshot_path, rows)
+            body = download(ATAC_HOME + VALID_TIME, {})
+            try:
+                value = json.loads(body)
+            except ValueError:
+                value = body.decode('utf-8')
+            source_time = valid_time(value)
+        except (OSError, ValueError):
+            source_time = None
+        if source_time:
+            for line in lines:
+                line['sourceUpdate'] = source_time
+        try:
+            write_snapshot(snapshot_path, rows, fetched_at=fetched_at, source_time=source_time)
         except (OSError, ValueError):
             pass  # The latest successful response remains in memory.
     return lines
@@ -371,7 +364,7 @@ def metro(refresh=False):
             try:
                 source['data'] = parse_metro_lines(source['data'])
             except ValueError:
-                source.update(data=None, timestamp=None, available=False, stale=False, error=METRO_UNAVAILABLE)
+                source.update(data=None, timestamp=None, validTime=None, available=False, stale=False, error=METRO_UNAVAILABLE)
     else:
         source = _sources['atac-metro'].read(refresh)
         if source['data'] is None:
@@ -379,9 +372,10 @@ def metro(refresh=False):
             if saved['data'] is not None:
                 try:
                     source.update(data=parse_metro_lines(saved['data']), timestamp=saved['timestamp'],
-                                  available=False, stale=True)
+                                  available=False, stale=True, validTime=saved['validTime'])
                 except ValueError:
                     pass
+    publisher_time = source.pop('validTime', None)
     lines = source['data'] or [empty_metro_line(code) for code in METRO_LINES]
     updates = {line['sourceUpdate'] for line in lines if line['sourceUpdate']}
     dated_updates = [value for value in updates if ' alle ' in value]
@@ -391,7 +385,7 @@ def metro(refresh=False):
         latest_update = next(iter(updates))
     return {k: v for k, v in source.items() if k != 'data'} | {
         'partial': source['available'] and any(line['status'] == 'unknown' for line in lines),
-        'sourceTimestamp': None, 'sourceUpdate': latest_update,
+        'sourceTimestamp': None, 'sourceUpdate': publisher_time or latest_update,
         'lines': lines, 'source': 'ATAC', 'sourceUrl': ATAC_HOME}
 
 
