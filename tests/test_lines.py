@@ -114,6 +114,17 @@ class LineTests(unittest.TestCase):
         v.vehicle.ClearField('label')
         self.assertIsNone(self.board()['stops'][0]['vehiclesAt'][0]['vehicleId'])
 
+    def test_board_distinguishes_empty_from_missing_occupancy(self):
+        vehicle = self.vehicle(self.feed('vehicles'), 'bus', sequence=10)
+        self.assertIsNone(self.board()['stops'][0]['vehiclesAt'][0]['occupancyStatus'])
+        vehicle.occupancy_status = pb.VehiclePosition.EMPTY
+        self.assertEqual(self.board()['stops'][0]['vehiclesAt'][0]['occupancyStatus'], 'EMPTY')
+        vehicle.occupancy_status = pb.VehiclePosition.FULL
+        vehicle.occupancy_percentage = 100
+        item = self.board()['stops'][0]['vehiclesAt'][0]
+        self.assertEqual(item['occupancyStatus'], 'FULL')
+        self.assertEqual(item['occupancyPercentage'], 100)
+
     def test_temporary_omission_keeps_last_known_icon(self):
         self.vehicle(self.feed('vehicles'), 'missing', sequence=10)
         self.feeds['vehicles']['retained']=['missing']

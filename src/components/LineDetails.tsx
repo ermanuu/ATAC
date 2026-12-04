@@ -18,7 +18,7 @@ import { LineAlerts } from './LineAlerts';
 const BUS_ICON = require('../../assets/bus-front.png');
 
 type Variant = { id: string; headsign: string; direction: string; fromName: string; toName: string; stopCount: number; category?: string };
-type Vehicle = { id: string; vehicleId?: string | null; timestamp: number; status: string; tripId?: string; serviceDate?: string; departureTime?: number; estimated: boolean; retained?: boolean; timestampSource?: string; positionSource?: string; predictionTimestamp?: number | null; lat: number | null; lon: number | null };
+type Vehicle = { id: string; vehicleId?: string | null; timestamp: number; status: string; tripId?: string; serviceDate?: string; departureTime?: number; estimated: boolean; retained?: boolean; occupancyStatus?: string | null; occupancyPercentage?: number | null; positionSource?: string; predictionTimestamp?: number | null; lat: number | null; lon: number | null };
 type Stop = { stop_id: string; name: string; sequence: number; vehiclesAt: Vehicle[]; vehiclesBefore: Vehicle[] };
 type Directions = { route: Route; variants: Variant[]; timetableVariants?: Variant[]; inactiveVariants?: Variant[] };
 type Board = Directions & { selectedVariant: Variant; stops: Stop[]; departures: Departure[]; window: { from: number; to: number }; liveAvailable: boolean; timestamp: number | null; departureLiveAvailable: boolean; departureTimestamp: number | null; unplacedVehicleCount: number };
@@ -65,15 +65,46 @@ function InactiveDirections({ routeId, variants }: { routeId: string; variants: 
       </View>;
 }
 
-function BusThumbnail({ vehicle, caption, onPress, image }: { vehicle: Vehicle; caption: string; onPress: () => void; image: ImageRef | null }) {
+function BusThumbnail({ vehicle, stopName, onPress, image }: { vehicle: Vehicle; stopName: string; onPress: () => void; image: ImageRef | null }) {
   const { s, colors } = useStyles();
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Autobus ${vehicle.vehicleId || 'numero vettura non disponibile'}, ${caption}${vehicle.retained ? ', ultima posizione nota' : vehicle.positionSource === 'predictions' ? ', prossima fermata da previsioni live' : vehicle.estimated ? ', posizione approssimata' : ''}`} onPress={onPress} hitSlop={8} style={s.busButton}>
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Autobus ${vehicle.vehicleId || 'numero vettura non disponibile'}, fermata ${stopName}`} onPress={onPress} hitSlop={8} style={s.busButton}>
     <Image source={image || BUS_ICON} tintColor={colors.accent} placeholder={image || BUS_ICON} contentFit="contain" placeholderContentFit="contain" cachePolicy="memory-disk" transition={0} style={s.busImage} />
     <Text numberOfLines={1} style={s.busId}>{vehicle.vehicleId || '—'}</Text>
   </Pressable>;
 }
 
-const positionStamp = (timestamp: number | null) => timestamp ? `Posizioni alle ${new Date(timestamp * 1000).toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Nessun aggiornamento';
+const occupancyLevels: Record<string, { label: string; level: number }> = {
+  EMPTY: { label: 'Vuoto', level: 0 },
+  MANY_SEATS_AVAILABLE: { label: 'Molti posti liberi', level: 1 },
+  FEW_SEATS_AVAILABLE: { label: 'Pochi posti liberi', level: 2 },
+  STANDING_ROOM_ONLY: { label: 'Solo posti in piedi', level: 3 },
+  CRUSHED_STANDING_ROOM_ONLY: { label: 'Molto affollato', level: 4 },
+  FULL: { label: 'Pieno', level: 4 },
+};
+
+function BusOccupancy({ vehicle }: { vehicle: Vehicle }) {
+  const { s } = useStyles();
+  const status = vehicle.retained ? null : vehicle.occupancyStatus;
+  const boardingClosed = status === 'NOT_ACCEPTING_PASSENGERS' || status === 'NOT_BOARDABLE';
+  const percentage = vehicle.retained ? null : vehicle.occupancyPercentage;
+  const measured = percentage == null || boardingClosed ? undefined
+    : { label: percentage === 0 ? 'Vuoto' : `Occupazione ${percentage}%`, level: Math.min(4, Math.ceil(percentage / 25)) };
+  const occupancy = (status ? occupancyLevels[status] : undefined) ?? measured;
+  const label = occupancy?.label ?? (boardingClosed ? 'Salita non consentita' : 'Affollamento non disponibile');
+  return <View style={s.vehicleMeta} accessible accessibilityLabel={occupancy ? `Affollamento: ${label}` : label}>
+    {occupancy
+      ? <View accessible={false} style={s.occupancyBars}>
+          {[1, 2, 3, 4].map(bar => <View key={bar} style={[s.occupancyBar, { height: 4 + bar * 2 }, bar <= occupancy.level && s.occupancyFilled]} />)}
+        </View>
+      : <Text accessible={false} style={s.vehicleSymbol}>{boardingClosed ? '⊘' : '–'}</Text>}
+    <Text style={s.small}>{label}</Text>
+  </View>;
+}
+
+const positionClock = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
 export function RouteTimeline() {
   const { s, colors } = useStyles();
   // Share one decoded bitmap across rows: changing stop must not reload the icon.
@@ -81,7 +112,7 @@ export function RouteTimeline() {
   const { publish } = useLineHeader();
   const { id, variant } = useLocalSearchParams<{ id: string; variant: string }>();
   const state = useData<Board>(id && variant ? `routes/${encodeURIComponent(id)}?variant=${encodeURIComponent(variant)}` : null, 10000, true);
-  const [vehicleInfo, setVehicleInfo] = useState<{ id: string; stopName: string } | null>(null);
+  const [vehicleInfo, setVehicleInfo] = useState<string | null>(null);
   const tick = useLiveClock();
   const now = Math.max(tick, state.receivedAt);
   const data = state.data;
@@ -92,7 +123,8 @@ export function RouteTimeline() {
     vehiclesBefore: visibleVehicles(stop.vehiclesBefore, now, Boolean(state.error)),
   })) || [];
   const vehicles = visibleStops.flatMap(stop => [...stop.vehiclesAt, ...stop.vehiclesBefore]);
-  const selected = vehicles.find(v => v.id === vehicleInfo?.id);
+  const selected = vehicles.find(v => v.id === vehicleInfo);
+  const measurementTime = selected ? positionClock.format(selected.timestamp * 1000) : '';
   const matchingDepartures = selected ? departures.filter(d => d.tripId === selected.tripId && (!selected.serviceDate || d.serviceDate === selected.serviceDate)) : [];
   const selectedDeparture = selected?.departureTime ?? (matchingDepartures.length === 1 ? matchingDepartures[0].time : null);
   const vehicleCount = vehicles.length;
@@ -117,10 +149,10 @@ export function RouteTimeline() {
             <View style={s.timelineRow}>
               <View style={s.vehicleLane}>
                 {!!before.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.busBefore} contentContainerStyle={s.busTrack}>
-                  {before.map(v => <BusThumbnail key={v.id} vehicle={v} image={busImage} caption={`in arrivo a ${stop.name}`} onPress={() => setVehicleInfo({ id: v.id, stopName: stop.name })} />)}
+                  {before.map(v => <BusThumbnail key={v.id} vehicle={v} image={busImage} stopName={stop.name} onPress={() => setVehicleInfo(v.id)} />)}
                 </ScrollView>}
                 {!!at.length && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.busAt} contentContainerStyle={s.busTrack}>
-                  {at.map(v => <BusThumbnail key={v.id} vehicle={v} image={busImage} caption={i === 0 || i === data.stops.length - 1 ? `al capolinea ${stop.name}` : `alla fermata ${stop.name}`} onPress={() => setVehicleInfo({ id: v.id, stopName: stop.name })} />)}
+                  {at.map(v => <BusThumbnail key={v.id} vehicle={v} image={busImage} stopName={stop.name} onPress={() => setVehicleInfo(v.id)} />)}
                 </ScrollView>}
               </View>
               <View style={s.rail}><View style={[s.line, i === 0 && !before.length && s.invisible]} /><View style={[s.stopDot, i === data.stops.length - 1 && s.lastStop]} /><View style={[s.line, i === data.stops.length - 1 && s.invisible]} /></View>
@@ -131,8 +163,14 @@ export function RouteTimeline() {
 
       {selected && vehicleInfo && [...stop.vehiclesAt, ...stop.vehiclesBefore].some(v => v.id === selected.id) && <GlassSurface accessibilityRole="alert" style={s.vehicleInfo}>
         <View style={s.row}><Text style={[s.heading, s.flex]}>Vettura {selected.vehicleId || 'non disponibile'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Chiudi dettagli autobus" onPress={() => setVehicleInfo(null)}><Text style={s.close}>×</Text></Pressable></View>
-        <Text style={s.muted}>{selected.retained ? 'Ultima posizione nota vicino a' : selected.status === 'STOPPED_AT' && (i === 0 || i === data.stops.length - 1) && stop.vehiclesAt.some(v => v.id === selected.id) ? 'Al capolinea' : selected.positionSource === 'predictions' ? 'Prossima fermata da previsioni live:' : selected.estimated ? 'Posizione approssimata vicino a' : selected.status === 'STOPPED_AT' ? 'Alla fermata' : 'In arrivo a'} {stop.name}</Text>
-        <Text style={s.small}>{selected.timestampSource === 'feed' ? 'Timestamp del feed · ' : 'Rilevazione veicolo · '}{positionStamp(selected.timestamp).replace('Posizioni alle ', '')}</Text>
+        <View style={s.vehicleMeta} accessible accessibilityLabel={`Fermata ${stop.name}`}>
+          <Text accessible={false} style={s.vehicleSymbol}>◎</Text><Text style={s.vehicleStop}>{stop.name}</Text>
+        </View>
+        <BusOccupancy vehicle={selected} />
+        <View style={s.vehicleMeta} accessible accessibilityLabel={`${selected.retained ? 'Ultima posizione nota' : 'Rilevazione'}, ore ${measurementTime}`}>
+          <Text accessible={false} style={s.vehicleSymbol}>◷</Text>
+          <Text style={s.small}>{measurementTime}{selected.retained ? ' · Ultima posizione nota' : ''}</Text>
+        </View>
         {i === 0 && selected.status === 'STOPPED_AT' && selectedDeparture != null && <Text style={s.expectedTime}>Partenza prevista: {clock(selectedDeparture)}</Text>}
       </GlassSurface>}
           </View>;
@@ -167,6 +205,12 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   busBefore: { position: 'absolute', top: -12, left: 0, right: 0, height: 26 }, busAt: { height: 26, flexGrow: 0, width: '100%' }, busTrack: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
   busButton: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
   busImage: { width: 22, height: 18 }, busId: { fontSize: 7, lineHeight: 8, color: colors.accent, maxWidth: 30 },
+  vehicleMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  vehicleSymbol: { width: 24, textAlign: 'center', color: colors.muted, fontSize: 16 },
+  vehicleStop: { ...typography.label, color: colors.text, flexShrink: 1 },
+  occupancyBars: { width: 24, flexDirection: 'row', gap: 2, alignItems: 'flex-end', justifyContent: 'center' },
+  occupancyBar: { width: 4, borderRadius: 1, borderWidth: 1, borderColor: colors.muted },
+  occupancyFilled: { backgroundColor: colors.accent, borderColor: colors.accent },
   vehicleInfo: { borderRadius: 20, margin: 10, padding: 16, gap: 8 }, link: { color: colors.accent, fontSize: 14, fontWeight: '600' }, close: { fontSize: 28, color: colors.accent, paddingHorizontal: 10 },
 });
 

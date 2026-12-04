@@ -343,6 +343,9 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
         placement = placement_override or ('at' if stopped or estimated else 'before')
         item = {'tripId': trip_id, 'serviceDate': vehicle.trip.start_date, 'id': vehicle.vehicle.id or entity.id, 'vehicleId': vehicle.vehicle.label.strip() or None, 'timestamp': timestamp,
                 'status': pb.VehiclePosition.VehicleStopStatus.Name(vehicle.current_status),
+                'occupancyStatus': pb.VehiclePosition.OccupancyStatus.Name(vehicle.occupancy_status)
+                if vehicle.HasField('occupancy_status') else None,
+                'occupancyPercentage': vehicle.occupancy_percentage if vehicle.HasField('occupancy_percentage') else None,
                 'estimated': estimated, 'placement': placement, 'positionSource': source,
                 'predictionTimestamp': prediction_timestamp, 'referenceStopId': vehicle.stop_id or None,
                 'referenceStopIndex': reference_index,
