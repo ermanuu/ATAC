@@ -9,23 +9,11 @@ import { UpdateStatus } from '../ui/UpdateStatus';
 import { layout, typography } from '../ui/design';
 import { BulletinCard, OfficialLink } from './BulletinCard';
 
-function metroUpdateLabel(value: string) {
-  return `Aggiornato ${value.includes(' alle ') ? 'il' : 'alle'} ${value}`;
-}
-
 export function Metro() {
   const { colors } = useTheme();
   const s = useMemo(() => createStyles(colors), [colors]);
   const state = useData<MetroData>('metro', 30000, true);
   const data = state.data;
-  const directions = data?.lines.flatMap(line => line.directions) ?? [];
-  const regular = directions.filter(direction => direction.status === 'regular').length;
-  const known = directions.filter(direction => direction.status !== 'unknown').length;
-  const summary = known
-    ? regular === 8 ? '8 direzioni regolari' : `${regular} di 8 direzioni regolari`
-    : 'Stato Metro non disponibile';
-  const retained = Boolean(known && (data?.stale || state.error));
-  const sourceLabel = retained ? 'Fonte ATAC non raggiungibile · Ultimo stato salvato' : 'Ultimo stato ATAC';
   return <View style={s.page}>
     <View style={s.header}>
       <Text accessibilityRole="header" style={[s.title, s.metroTitle]}>Metro</Text>
@@ -33,25 +21,21 @@ export function Metro() {
         <Text style={s.link}>News ›</Text>
       </Pressable>
     </View>
-    <GlassSurface style={s.summary}>
-      <View accessible={false} style={[s.dot, { backgroundColor: known === 8 && regular === 8 ? colors.live : colors.muted }]} />
-      <View style={s.summaryCopy}>
-        <Text style={s.heading}>{summary}</Text>
-        <Text style={s.caption}>{sourceLabel}{data?.sourceUpdate ? ` · ${metroUpdateLabel(data.sourceUpdate)}` : ''}</Text>
-      </View>
-    </GlassSurface>
+    {data && <Text style={s.caption}>
+      {data.sourceUpdate ? `Ultimo aggiornamento ATAC: ${data.sourceUpdate}` : 'Ultimo aggiornamento ATAC non disponibile'}
+    </Text>}
     <RequestState state={state} showLoading={!data} />
     {data && [data.lines.slice(0, 2), data.lines.slice(2, 4)].map(lines =>
       <View key={lines[0]?.code} style={s.metroRow}>
-        {lines.map(line => <MetroCard key={line.code} line={line} showUpdate={!data.sourceUpdate} colors={colors} styles={s} />)}
+        {lines.map(line => <MetroCard key={line.code} line={line} colors={colors} styles={s} />)}
       </View>
     )}
     <OfficialLink url={data?.sourceUrl ?? 'https://www.atac.roma.it/'} label="Stato ufficiale ATAC" />
   </View>;
 }
 
-function MetroCard({ line, showUpdate, colors, styles: s }: {
-  line: MetroLine; showUpdate: boolean; colors: ThemeColors; styles: ReturnType<typeof createStyles>;
+function MetroCard({ line, colors, styles: s }: {
+  line: MetroLine; colors: ThemeColors; styles: ReturnType<typeof createStyles>;
 }) {
   const badgeColor = line.code === 'A' ? '#b54d00' : line.code === 'C' ? '#008349' : '#006cb5';
   return <GlassSurface style={s.metroCard}>
@@ -63,7 +47,6 @@ function MetroCard({ line, showUpdate, colors, styles: s }: {
     {line.directions.map((direction, index) =>
       <Direction key={direction.destination} direction={direction} divided={index > 0} colors={colors} styles={s} />
     )}
-    {showUpdate && !!line.sourceUpdate && <Text style={s.caption}>{metroUpdateLabel(line.sourceUpdate)}</Text>}
   </GlassSurface>;
 }
 
@@ -118,10 +101,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   subtitle: { ...typography.body, color: colors.muted }, caption: { ...typography.caption, color: colors.muted }, description: { ...typography.body, color: colors.muted }, link: { ...typography.label, color: colors.accent, fontWeight: '700' }, switch: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   metroTitle: { fontSize: 36, lineHeight: 44 },
   metroSwitch: { borderWidth: 1, borderColor: colors.accent, borderRadius: 24, paddingHorizontal: 14, alignSelf: 'center' },
-  summary: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  summaryCopy: { flex: 1, gap: 2, borderLeftWidth: 1, borderColor: colors.border, paddingLeft: 12 },
-  heading: { ...typography.heading, color: colors.text },
-  dot: { width: 10, height: 10, borderRadius: 5 },
   metroRow: { flexDirection: 'row', gap: 10 },
   metroCard: { flex: 1, minWidth: 0, padding: 10, borderRadius: 14 },
   newsEmpty: { padding: layout.cardPadding },

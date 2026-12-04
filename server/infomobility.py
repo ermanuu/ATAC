@@ -381,10 +381,15 @@ def metro(refresh=False):
                 except ValueError:
                     pass
     lines = source['data'] or [empty_metro_line(code) for code in METRO_LINES]
-    updates = {line['sourceUpdate'] for line in lines}
+    updates = {line['sourceUpdate'] for line in lines if line['sourceUpdate']}
+    dated_updates = [value for value in updates if ' alle ' in value]
+    latest_update = max(dated_updates, key=lambda value: datetime.strptime(value, '%d/%m/%Y alle %H:%M'),
+                        default=None)
+    if not latest_update and len(updates) == 1:
+        latest_update = next(iter(updates))
     return {k: v for k, v in source.items() if k != 'data'} | {
         'partial': source['available'] and any(line['status'] == 'unknown' for line in lines),
-        'sourceTimestamp': None, 'sourceUpdate': next(iter(updates)) if len(updates) == 1 else None,
+        'sourceTimestamp': None, 'sourceUpdate': latest_update,
         'lines': lines, 'source': 'ATAC', 'sourceUrl': ATAC_HOME}
 
 

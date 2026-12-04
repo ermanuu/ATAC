@@ -55,6 +55,13 @@ class MetroCacheTests(unittest.TestCase):
         self.assertEqual(result['sourceUpdate'], '15:55')
         self.assertEqual(result['lines'][0]['status'], 'regular')
 
+    def test_latest_source_update_uses_atac_dates_across_lines(self):
+        sample = rows()
+        sample[0]['LastUpdate'] = '30/11/2026 23:55'
+        sample[1]['LastUpdate'] = '01/12/2026 00:05'
+        cache.write_snapshot(self.path, sample, now=NOW)
+        self.assertEqual(self.metro()['sourceUpdate'], '01/12/2026 alle 00:05')
+
     def test_failed_poll_retains_direction_status_as_last_known(self):
         sample = rows()
         sample[0]['Routes'][0]['Name'] = 'Direzione Battistini'
