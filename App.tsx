@@ -144,18 +144,17 @@ function AppShell() {
     ? router.replace({ pathname: '/line/[id]/[variant]', params: { id: params.id!, variant: params.variant } })
     : router.replace({ pathname: '/line/[id]', params: { id: params.id! } });
   return <View style={s.safe}><GlassBackground /><SafeAreaView edges={['top', 'left', 'right']} style={s.safeContent}><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-    {!home && !lineDetail && !stopDetail && <View style={s.fixedHeader}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Torna alla home" style={s.headerAction} onPress={() => router.replace('/')}><Text style={s.headerActionText}>← Home</Text></GlassPressable></View>}
+    {!home && !lineDetail && !stopDetail && <View style={s.fixedHeader}>
+      <BackButton text="Home" label="Torna alla home" onPress={() => router.replace('/')} />
+    </View>}
 
     {board && <View style={s.boardHeader}>
-      <View style={s.boardSide}><GlassPressable floating accessibilityRole="button" accessibilityLabel="Torna alla scelta della direzione" style={s.boardAction} onPress={() => router.replace({ pathname: '/line/[id]', params: { id: params.id! } })}><Text style={s.boardActionText}>← Direzione</Text></GlassPressable></View>
+      <View style={s.boardSide}><BackButton compact text="Direzione" label="Torna alla scelta della direzione" onPress={() => router.replace({ pathname: '/line/[id]', params: { id: params.id! } })} /></View>
       <Text accessibilityRole="header" accessibilityLabel={lineTitle || 'Caricamento linea'} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={s.boardTitle}>{lineTitle || 'Linea…'}</Text>
       <View style={s.boardSide} />
     </View>}
     {!board && (lineDetail || stopDetail) && <View style={s.fixedHeader}>
-      <GlassPressable floating accessibilityRole="button" accessibilityLabel={departurePage ? 'Torna alla linea' : lineDetail ? 'Torna a cerca linea' : params.fromRouteId && params.fromVariant ? 'Torna alla linea' : 'Torna a cerca fermata'} style={[s.headerAction, s.headerReturn]} onPress={departurePage ? returnFromDepartures : lineDetail ? returnToSearch : returnFromStop}>
-        <Text numberOfLines={1} style={s.headerActionText}>{departurePage ? '← Torna alla linea' : lineDetail ? '← Cerca linea' : params.fromRouteId && params.fromVariant ? `← Torna alla linea ${params.fromLine || ''}` : '← Cerca fermata'}</Text>
-      </GlassPressable>
-
+      <BackButton text={departurePage ? 'Torna alla linea' : lineDetail ? 'Cerca linea' : params.fromRouteId && params.fromVariant ? `Torna alla linea ${params.fromLine || ''}`.trimEnd() : 'Cerca fermata'} label={departurePage ? 'Torna alla linea' : lineDetail ? 'Torna a cerca linea' : params.fromRouteId && params.fromVariant ? 'Torna alla linea' : 'Torna a cerca fermata'} onPress={departurePage ? returnFromDepartures : lineDetail ? returnToSearch : returnFromStop} />
     </View>}
     <View style={[s.content, home && s.homeContent]}><ScrollView ref={scroll} alwaysBounceVertical refreshControl={stopDetail ? undefined : <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />} keyboardShouldPersistTaps="handled" contentContainerStyle={home ? s.homeScroll : [s.scroll, board && s.boardScroll, lineDetail && !board && !departurePage && s.directionScroll]}>
       <Slot />
@@ -327,12 +326,24 @@ export function Stops() {
   </View>;
 }
 
+function BackButton({ text, label, onPress, compact = false }: { text: string; label: string; onPress: () => void; compact?: boolean }) {
+  const { s } = useStyles();
+  return <GlassPressable floating accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[s.backButton, compact && s.backButtonCompact]}>
+    <View accessible={false} style={s.backChevron} />
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[s.backText, compact && s.backTextCompact]}>{text}</Text>
+  </GlassPressable>;
+}
+
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background }, safeContent: { flex: 1 },
   launchScreen: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center', gap: 8 }, launchLogo: { width: 180, height: 180 }, launchName: { color: colors.accent, fontWeight: '800', fontSize: 22, letterSpacing: 3, marginBottom: 24 },
-  boardHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }, boardSide: { width: 88 }, boardAction: { minHeight: 48, borderRadius: 20, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center' }, boardActionText: { ...typography.caption, color: colors.accent, fontWeight: '700', textAlign: 'center' }, boardTitle: { ...typography.label, flex: 1, textAlign: 'center', color: colors.text, fontWeight: '800' },
+  boardHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }, boardSide: { width: 104 }, boardTitle: { ...typography.label, flex: 1, textAlign: 'center', color: colors.text, fontWeight: '800' },
   fixedHeader: { minHeight: 64, width: '100%', maxWidth: layout.maxWidth, alignSelf: 'center', paddingHorizontal: layout.gutter, paddingVertical: 8, flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: 8, marginBottom: 8 },
-  headerAction: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 20 }, headerReturn: { maxWidth: '100%' }, headerActionText: { ...typography.label, color: colors.accent, fontWeight: '700' },
+  backButton: { minHeight: 48, borderRadius: 20, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
+  backButtonCompact: { paddingHorizontal: 8 },
+  backChevron: { width: 8, height: 8, marginLeft: 2, borderLeftWidth: 2, borderBottomWidth: 2, borderBottomLeftRadius: 1.5, borderColor: colors.accent, transform: [{ rotate: '45deg' }] },
+  backText: { ...typography.label, color: colors.accent, fontWeight: '700', flexShrink: 1 },
+  backTextCompact: typography.caption,
   homeContent: { paddingHorizontal: layout.gutter }, homeScroll: { flexGrow: 1 }, flex: { flex: 1, minWidth: 0 }, stack: { gap: layout.gap },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   bottomDock: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 16, paddingTop: 12 }, bottomBar: { flexDirection: 'row', borderRadius: 32, padding: 6, maxWidth: 460, width: '100%', alignSelf: 'center' },

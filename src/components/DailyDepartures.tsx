@@ -44,7 +44,7 @@ export function DailyDepartures() {
       </View>
       <View style={styles.row}>
         <GlassPressable accessibilityRole="button" accessibilityLabel="Giorno precedente" disabled={state.loading} onPress={() => changeDate(-1)} style={styles.dateButton}>
-          <Text style={[styles.arrow, { color: colors.accent }]}>‹</Text>
+          <Text style={[styles.arrow, { color: colors.accent }]}>{'<'}</Text>
         </GlassPressable>
         <View style={styles.date}>
           <Text style={[typography.label, { color: colors.text, textAlign: 'center' }]}>{dateLabel(data.date)}</Text>
