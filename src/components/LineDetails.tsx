@@ -4,7 +4,7 @@ import { GlassPressable, GlassSurface } from '../ui/Glass';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Badge, Notice, RequestState, clock, useData, type Route } from '../../App';
+import { Notice, RequestState, clock, useData, type Route } from '../../App';
 import { visibleVehicles } from '../lib/vehicles';
 import { useLiveClock } from '../lib/useLiveClock';
 import { visibleDepartures, type Departure } from '../lib/departures';
@@ -12,45 +12,85 @@ import { useTheme, type ThemeColors } from '../ui/Theme';
 import { layout, typography } from '../ui/design';
 import { UpdateStatus } from '../ui/UpdateStatus';
 import { DepartureTile } from './DepartureTile';
-import { CourseSummary } from './CourseSummary';
+import { NavIcon } from '../ui/NavIcon';
 import { LineAlerts } from './LineAlerts';
 
 const BUS_ICON = require('../../assets/bus-front.png');
 
-type Variant = { id: string; headsign: string; direction: string; fromName: string; toName: string; stopCount: number; category?: string };
+type Variant = { id: string; headsign: string; direction: string; fromName: string; toName: string; stopCount: number; category?: string; schoolCode?: string; vehicleCount?: number | null; hourDepartureCount?: number };
 type Vehicle = { id: string; vehicleId?: string | null; timestamp: number; status: string; tripId?: string; serviceDate?: string; departureTime?: number; estimated: boolean; retained?: boolean; occupancyStatus?: string | null; occupancyPercentage?: number | null; positionSource?: string; predictionTimestamp?: number | null; lat: number | null; lon: number | null };
 type Stop = { stop_id: string; name: string; sequence: number; vehiclesAt: Vehicle[]; vehiclesBefore: Vehicle[] };
 type Directions = { route: Route; variants: Variant[]; timetableVariants?: Variant[]; inactiveVariants?: Variant[] };
 type Board = Directions & { selectedVariant: Variant; stops: Stop[]; departures: Departure[]; window: { from: number; to: number }; liveAvailable: boolean; timestamp: number | null; departureLiveAvailable: boolean; departureTimestamp: number | null; unplacedVehicleCount: number };
 
+const directionTypes: Record<string, [string, string]> = {
+  Ordinaria: ['u', 'urbana'], Urbana: ['u', 'urbana'], Notturna: ['n', 'notturna'],
+  Deviata: ['D', 'deviata'], 'Deviata scolastica': ['DS', 'deviata scolastica'],
+  Limitata: ['L', 'limitata'], Prolungata: ['P', 'prolungata'],
+};
+
+function directionType(variant: Variant, line: string): [string, string] {
+  const category = variant.category || 'Variante';
+  if ((category === 'Ordinaria' || category === 'Urbana') && /^n/i.test(line.trim())) return ['n', 'notturna'];
+  return directionTypes[category] ?? [variant.schoolCode || 'V', category.toLocaleLowerCase('it-IT')];
+}
+
+function DirectionSign({ line, variant, live }: { line: string; variant: Variant; live?: boolean }) {
+  const { s } = useStyles();
+  const [symbol, label] = directionType(variant, line);
+  const vehicles = live ? variant.vehicleCount : null;
+  return <>
+    <View style={s.directionSign}>
+      <Text style={s.directionType} numberOfLines={2}>{label}</Text>
+      <Text style={[s.directionLetter, symbol.length > 1 && s.directionLetterWide]}>{symbol}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={s.directionNumber}>{line}</Text>
+    </View>
+    <View style={s.directionDetails}>
+      <Text style={s.directionDestination}>{variant.headsign}</Text>
+      <Text style={s.small}>Da {variant.fromName}</Text>
+      {variant.hourDepartureCount != null && <View style={s.directionCounts}>
+        <View style={s.directionCount}><NavIcon kind="lines" /><Text style={s.directionValue}>{vehicles ?? '–'}</Text></View>
+        <View style={s.directionCount}><View style={s.scheduleIcon}><View style={s.scheduleHand} /></View><Text style={s.directionValue}>{variant.hourDepartureCount}</Text></View>
+      </View>}
+    </View>
+  </>;
+}
+
 export function RouteDirections() {
   const { s } = useStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const state = useData<Directions>(id ? `routes/${encodeURIComponent(id)}` : null, 10000, true);
-  const inactiveVariants = state.data?.inactiveVariants ?? state.data?.timetableVariants?.filter(v => !state.data?.variants.some(active => active.id === v.id)) ?? [];
+  const data = state.data;
+  const inactiveVariants = data?.inactiveVariants ?? data?.timetableVariants?.filter(v => !data?.variants.some(active => active.id === v.id)) ?? [];
   return <View style={[s.stack, s.directionPage]}>
     <RequestState state={state} />
-    {state.data && <>
-      <View style={s.row}><Badge name={state.data.route.name} /><Text accessibilityRole="header" style={s.title}>Scegli la direzione</Text></View>
-      <Text style={s.muted}>Verso quale capolinea vuoi andare?</Text>
+    {data && <>
+      <Text accessibilityRole="header" style={s.title}>Scegli la direzione</Text>
       <LineAlerts key={id} routeId={id} />
-      {!state.data.variants.length && <Notice text="Nessuna direzione in servizio ora o in partenza nei prossimi 90 minuti." />}
-      {state.data.variants.map(variant => <GlassPressable accessibilityRole="button" accessibilityLabel={`Direzione ${variant.headsign}, da ${variant.fromName}`} key={variant.id}
-        style={s.direction} onPress={() => router.push({ pathname: '/line/[id]/[variant]', params: { id, variant: variant.id } })}>
-        <CourseSummary course={variant} /><Text style={s.chevron}>›</Text>
-      </GlassPressable>)}
-      {inactiveVariants.length > 0 && <InactiveDirections key={id} routeId={id} variants={inactiveVariants} />}
+      {!data.variants.length && <Notice text="Nessuna direzione in servizio ora o in partenza nei prossimi 90 minuti." />}
+      {data.variants.map(variant => {
+        const { route } = data;
+        const [, category] = directionType(variant, route.name);
+        const vehicles = state.error ? null : variant.vehicleCount;
+        const counts = variant.hourDepartureCount == null ? '' :
+          `, ${vehicles == null ? 'vetture non disponibili' : `${vehicles} vetture in corsa`}, ${variant.hourDepartureCount} partenze programmate nell’ora`;
+        return <GlassPressable accessibilityRole="button" accessibilityLabel={`Linea ${route.name} ${category}, verso ${variant.headsign}, da ${variant.fromName}${counts}`} key={variant.id}
+          style={s.direction} onPress={() => router.push({ pathname: '/line/[id]/[variant]', params: { id, variant: variant.id } })}>
+          <DirectionSign line={route.name} variant={variant} live={!state.error} /><Text style={s.chevron}>›</Text>
+        </GlassPressable>;
+      })}
+      {inactiveVariants.length > 0 && <InactiveDirections key={id} routeId={id} line={data.route.name} variants={inactiveVariants} />}
     </>}
   </View>;
 }
 
-function InactiveDirections({ routeId, variants }: { routeId: string; variants: Variant[] }) {
+function InactiveDirections({ routeId, line, variants }: { routeId: string; line: string; variants: Variant[] }) {
   const { s } = useStyles();
   const [inactiveOpen, setInactiveOpen] = useState(false);
   const groups = new Map<string, Variant[]>();
   const ordinary = (variant: Variant) => variant.category?.trim().toLocaleLowerCase('it-IT') === 'ordinaria';
   for (const variant of [...variants].sort((a, b) => Number(ordinary(b)) - Number(ordinary(a)))) {
-    const category = variant.category || 'Altre varianti';
+    const [, category] = directionType(variant, line);
     groups.set(category, [...(groups.get(category) || []), variant]);
   }
   return <View style={s.inactiveSection}>
@@ -60,7 +100,7 @@ function InactiveDirections({ routeId, variants }: { routeId: string; variants: 
         </Pressable>
         {inactiveOpen && <View style={s.inactiveList}>{[...groups].flatMap(([category, variants]) => variants.map(variant => <GlassPressable key={variant.id} accessibilityRole="button" accessibilityLabel={`Consulta orari verso ${variant.headsign}, da ${variant.fromName}, ${category}`} style={s.inactiveDirection}
             onPress={() => router.push({ pathname: '/line/[id]/departures', params: { id: routeId, variant: variant.id, fromDirections: '1' } })}>
-            <CourseSummary course={variant} compact /><Text style={s.inactiveArrow}>›</Text>
+            <DirectionSign line={line} variant={variant} /><Text style={s.inactiveArrow}>›</Text>
           </GlassPressable>))}</View>}
       </View>;
 }
@@ -204,6 +244,18 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   title: { ...typography.title, color: colors.text, flexShrink: 1 },
   heading: { ...typography.heading, color: colors.text, flexShrink: 1 }, muted: { ...typography.body, color: colors.muted }, small: { ...typography.caption, color: colors.muted },
   direction: { flexDirection: 'row', alignItems: 'center', padding: layout.cardPadding, borderRadius: layout.radius, gap: 12 }, chevron: { color: colors.accent, fontSize: 28 },
+  directionSign: { width: 68, flexShrink: 0, borderRadius: 9, backgroundColor: colors.accentFill, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5, paddingVertical: 6 },
+  directionType: { fontSize: 9, lineHeight: 10, fontWeight: '700', color: colors.onAccent, textAlign: 'center' },
+  directionLetter: { fontSize: 33, lineHeight: 34, fontWeight: '800', color: colors.onAccent },
+  directionLetterWide: { fontSize: 23 },
+  directionNumber: { width: '100%', borderTopWidth: 1, borderColor: '#ffffff70', paddingTop: 2, fontSize: 17, lineHeight: 21, fontWeight: '800', color: colors.onAccent, textAlign: 'center' },
+  directionDetails: { flex: 1, minWidth: 0, gap: 2, justifyContent: 'center' },
+  directionDestination: { ...typography.heading, color: colors.text },
+  directionCounts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2, marginTop: 4 },
+  directionCount: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  directionValue: { ...typography.label, color: colors.text, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  scheduleIcon: { width: 17, height: 17, borderWidth: 1.5, borderColor: colors.muted, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  scheduleHand: { width: 4, height: 5, borderLeftWidth: 1.5, borderBottomWidth: 1.5, borderColor: colors.muted, marginLeft: 2, marginBottom: 3 },
   departureStrip: { gap: 8, borderRadius: layout.radius, padding: 12 },
   departureHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   departureLabel: { ...typography.caption, flex: 1, color: colors.muted, fontWeight: '600' }, departureLink: { ...typography.caption, color: colors.accent, fontWeight: '700' },

@@ -367,6 +367,38 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
     return stops, unplaced
 
 
+def running_vehicle_counts(route_id, groups, now, live):
+    if not live['available'] or live.get('feed') is None:
+        return {}
+    trips = {trip_id: group for group in groups for trip_id in group['trips']}
+    retained = set(live.get('retained', ()))
+    entities = (live['byRoute'].get(route_id, []) + live['byRoute'].get('', [])
+                if 'byRoute' in live else live['feed'].entity)
+    assignments = {}
+    for entity in entities:
+        if entity.is_deleted or entity.id in retained or not entity.HasField('vehicle'):
+            continue
+        vehicle = entity.vehicle
+        trip = vehicle.trip
+        if (trip.route_id and trip.route_id != route_id) or trip.trip_id not in trips:
+            continue
+        stamp = vehicle.timestamp or live.get('timestamp') or 0
+        if not 0 <= now - stamp <= 90:
+            continue
+        key = vehicle.vehicle.id or entity.id
+        if key not in assignments or stamp > assignments[key][0]:
+            group = trips[trip.trip_id]
+            valid = (trip.schedule_relationship != pb.TripDescriptor.CANCELED and
+                     (not group['direction'] or not trip.HasField('direction_id') or
+                      str(trip.direction_id) == group['direction']))
+            assignments[key] = (stamp, group['id'] if valid else None)
+    counts = dict.fromkeys((group['id'] for group in groups), 0)
+    for _, variant in assignments.values():
+        if variant is not None:
+            counts[variant] += 1
+    return counts
+
+
 def line_detail(route_id, variant=None, now=None, refresh=False):
     use_current_clock = now is None
     now = int(time.time()) if now is None else now
@@ -387,11 +419,19 @@ def line_detail(route_id, variant=None, now=None, refresh=False):
             choices = variant_summaries(route['name'], catalogue, catalogue_sequences)
             active_ids = {g['id'] for g in active_groups}
             descriptions = {v['id']: v for v in choices}
-            result['variants'] = [descriptions[g['id']] for g in active_groups]
+            result['variants'] = [descriptions[g['id']].copy() for g in active_groups]
             result['timetableVariants'] = choices
             result['inactiveVariants'] = [v for v in choices if v['id'] not in active_ids]
     if not variant:
-        # The direction picker needs no realtime requests, vehicle list or stop list.
+        hour = int(datetime.fromtimestamp(now, t.ROME).replace(minute=0, second=0, microsecond=0).timestamp())
+        if active_groups:
+            vehicles = t.read_live('vehicles', refresh)
+            observed_at = int(time.time()) if use_current_clock else now
+            counts = running_vehicle_counts(route_id, catalogue, observed_at, vehicles)
+            for choice, group in zip(result['variants'], active_groups, strict=True):
+                choice['vehicleCount'] = counts.get(group['id'])
+                choice['hourDepartureCount'] = len(terminal_departures(
+                    group, sequences, windows, now, {'available': False}, hour, hour + 3599))
         return result
     selected = next((g for g in groups if g['id'] == variant), None)
     if selected is None:

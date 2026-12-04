@@ -65,13 +65,26 @@ class LineTests(unittest.TestCase):
         v.stop_id = stop
         return v
 
-    def test_direction_picker_does_not_request_vehicles(self):
+    def test_direction_picker_counts_scheduled_hour_and_distinct_fresh_vehicles(self):
+        self.add_trip('at-end', 39599)
+        self.add_trip('next-hour', 39600)
+        self.add_trip('other', 36000, headsign='Altro', direction='1')
+        feed = self.feed('vehicles')
+        self.vehicle(feed, 'one', sequence=20)
+        self.vehicle(feed, 'one', sequence=20, timestamp=self.now - 1)
+        self.vehicle(feed, 'old', sequence=20, timestamp=self.now - 91)
+        self.vehicle(feed, 'other-bus', trip='other', sequence=20)
         result = t.route_detail('r1', now=self.now)
-        self.assertEqual(len(result['variants']), 1)
+        choices = {v['headsign']: v for v in result['variants']}
+        self.assertEqual(choices['Cambio']['hourDepartureCount'], 2)
+        self.assertEqual(choices['Cambio']['vehicleCount'], 1)
+        self.assertEqual(choices['Altro']['vehicleCount'], 1)
         self.assertNotIn('departures', result)
         self.assertNotIn('vehicles', result)
-        self.read.assert_not_called()
-        self.assertEqual(result['variants'][0]['fromName'], 'Origine')
+        self.read.assert_called_once_with('vehicles')
+        self.feeds['vehicles']['available'] = False
+        result = t.route_detail('r1', now=self.now)
+        self.assertTrue(all(v['vehicleCount'] is None for v in result['variants']))
 
     def test_cached_catalog_is_invalidated_by_an_atomic_dataset_replacement(self):
         from server import lines
@@ -334,7 +347,9 @@ class LineTests(unittest.TestCase):
         event = u.trip_update.stop_time_update.add(); event.stop_id = 'a'; event.departure.delay = 120
         u = f.entity.add(); u.id = 'canceled'; u.trip_update.trip.trip_id = 'canceled'
         u.trip_update.trip.schedule_relationship = pb.TripDescriptor.CANCELED
-        result = daily_departures('r1', self.variant(), self.now, refresh=True)
+        variant = self.variant()
+        self.read.reset_mock()
+        result = daily_departures('r1', variant, self.now, refresh=True)
         self.assertEqual([d['tripId'] for d in result['departures']], ['t1', 'canceled'])
         self.assertEqual(result['departures'][0]['time'], self.now)
         self.assertTrue(all(d['kind'] == 'scheduled' for d in result['departures']))
@@ -419,7 +434,9 @@ class LineTests(unittest.TestCase):
         self.add_trip('detour', 12*3600, stops=('a','c','b'))
         picker = t.route_detail('r1', now=self.now)
         variant = next(v for v in picker['inactiveVariants'] if v['stopCount']==3)
-        ordinary = daily_departures('r1', self.variant(), self.now)
+        ordinary_id = self.variant()
+        self.read.reset_mock()
+        ordinary = daily_departures('r1', ordinary_id, self.now)
         detour = daily_departures('r1', variant['id'], self.now)
         self.assertEqual([d['tripId'] for d in ordinary['departures']], ['t1'])
         self.assertEqual([d['tripId'] for d in detour['departures']], ['detour'])
@@ -434,12 +451,13 @@ class LineTests(unittest.TestCase):
         picker = t.route_detail('r1', now=self.now)
         school = next(v for v in picker['inactiveVariants'] if v.get('schoolCode')=='DS')
         self.assertEqual(school['category'], 'Deviata scolastica')
+        self.read.reset_mock()
         timetable = daily_departures('r1', school['id'], self.now)
+        self.read.assert_not_called()
         self.assertEqual([d['tripId'] for d in timetable['departures']], ['school-1','school-2','school-3','school-4'])
         self.assertEqual(timetable['selectedVariant']['schoolCode'], 'DS')
         morning = t.route_detail('r1', now=self.now-3*3600)
         self.assertEqual(next(v for v in morning['variants'] if v['id']==school['id'])['category'],'Deviata scolastica')
-        self.read.assert_not_called()
 
     def test_bus_beyond_origin_is_marked_departed_and_retained_positions_are_ignored(self):
         self.vehicle(self.feed('vehicles'), 'moving', stop='b', sequence=20, status=pb.VehiclePosition.IN_TRANSIT_TO)
