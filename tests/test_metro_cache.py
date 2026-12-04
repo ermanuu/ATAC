@@ -55,6 +55,12 @@ class MetroCacheTests(unittest.TestCase):
         self.assertEqual(result['sourceUpdate'], '15:55')
         self.assertEqual(result['lines'][0]['status'], 'regular')
 
+    def test_service_update_can_cross_new_year_and_ignores_server_clock_alone(self):
+        value = {'ValidTime': '01/01/2027 00:01:13'}
+        self.assertIsNone(cache.service_last_update(value))
+        value['ServiceLastUpdateTime'] = '31 dicembre - 23:11'
+        self.assertEqual(cache.service_last_update(value), '31/12/2026 alle 23:11')
+
     def test_widget_valid_time_is_separate_from_download_and_survives_failed_collection(self):
         cache.write_snapshot(self.path, rows(), fetched_at=NOW - 5, now=NOW,
                              source_time=cache.valid_time({'d': '2026-12-04T14:55:00Z'}))

@@ -52,23 +52,44 @@ def valid_time(value):
         return None
 
 
+def service_last_update(value):
+    """Use the declared update, with ValidTime supplying its calendar year."""
+    if not isinstance(value, dict):
+        return None
+    update = value.get('ServiceLastUpdateTime')
+    if not isinstance(update, str):
+        return None
+    dated = valid_time(update)
+    if dated and ' alle ' in dated:
+        return dated
+    match = re.fullmatch(r'(\d{1,2})\s+([a-z]+)\s*-\s*(\d{1,2}:[0-5]\d)', update.strip(), re.I)
+    reference = valid_time(value.get('ValidTime'))
+    if not match or not reference or ' alle ' not in reference:
+        return None
+    day, month, clock = match.groups()
+    months = ('gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno',
+              'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre')
+    if month.lower() not in months:
+        return None
+    ref = datetime.strptime(reference, '%d/%m/%Y alle %H:%M')
+    update_day = (months.index(month.lower()) + 1, int(day))
+    year = ref.year - (update_day > (ref.month, ref.day))
+    return valid_time(f'{update_day[1]:02}/{update_day[0]:02}/{year:04} {clock}')
+
+
 def browser_valid_time(context, home):
     """Read the public timestamp with the widget's existing browser session."""
     from playwright.sync_api import Error as BrowserError
 
     try:
-        response = context.request.post(urljoin(home, VALID_TIME), data={}, timeout=4000, max_redirects=0)
+        response = context.request.post(urljoin(home, VALID_TIME), data={'languageName': 'it'}, timeout=4000, max_redirects=0)
         try:
             if not response.ok:
                 return None
-            try:
-                value = response.json()
-            except ValueError:
-                value = response.text()
-            return valid_time(value)
+            return service_last_update(response.json())
         finally:
             response.dispose()
-    except BrowserError:
+    except (BrowserError, ValueError):
         return None
 
 

@@ -32,7 +32,7 @@ class MetroWatchTests(unittest.TestCase):
         self.html_reply = False
         self.interval = True
         self.requests, self.cookies, self.launches, self.homes = [], [], 0, 0
-        self.time_cookies = []
+        self.time_requests, self.time_cookies = [], []
         case = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -55,11 +55,13 @@ class MetroWatchTests(unittest.TestCase):
             def do_POST(self):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 if self.path.endswith('/GetCurrentValidTime'):
+                    case.time_requests.append(payload)
                     case.time_cookies.append(self.headers.get('Cookie', ''))
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
-                    self.wfile.write(b'{"d":"2026-12-04T15:55:00+01:00"}')
+                    self.wfile.write(json.dumps({'ValidTime': '04/12/2026 15:31:13',
+                                                 'ServiceLastUpdateTime': '4 dicembre - 13:11'}).encode())
                     return
                 case.requests.append(payload)
                 case.cookies.append(self.headers.get('Cookie', ''))
@@ -107,7 +109,8 @@ class MetroWatchTests(unittest.TestCase):
         state = metro_cache.read_snapshot(self.output)
         self.assertTrue(state['available'])
         self.assertEqual(state['data'][1]['Status'], 2)
-        self.assertEqual(state['validTime'], '04/12/2026 alle 15:55')
+        self.assertEqual(state['validTime'], '04/12/2026 alle 13:11')
+        self.assertEqual(self.time_requests, [{'languageName': 'it'}] * 2)
         self.assertEqual(self.time_cookies, ['session=fixture'] * 2)
         self.assertEqual(sum('READY=1' in call.args[0] for call in notify.call_args_list), 1)
 

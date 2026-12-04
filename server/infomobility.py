@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
 from . import transit as t
-from .metro_cache import read_snapshot, write_snapshot, valid_time, VALID_TIME, UNAVAILABLE as METRO_UNAVAILABLE
+from .metro_cache import read_snapshot, write_snapshot, valid_time, service_last_update, VALID_TIME, UNAVAILABLE as METRO_UNAVAILABLE
 
 RSM = 'https://romamobilita.it'
 ATAC_HOME = 'https://www.atac.roma.it/'
@@ -263,12 +263,7 @@ def fetch_metro(snapshot_path=None):
     lines = parse_metro_lines(rows)
     if snapshot_path is not None:
         try:
-            body = download(ATAC_HOME + VALID_TIME, {})
-            try:
-                value = json.loads(body)
-            except ValueError:
-                value = body.decode('utf-8')
-            source_time = valid_time(value)
+            source_time = service_last_update(json.loads(download(ATAC_HOME + VALID_TIME, {'languageName': 'it'})))
         except (OSError, ValueError):
             source_time = None
         if source_time:
