@@ -32,7 +32,8 @@ class MetroWatchTests(unittest.TestCase):
         self.html_reply = False
         self.interval = True
         self.requests, self.cookies, self.launches, self.homes = [], [], 0, 0
-        self.time_requests, self.time_cookies = [], []
+        self.time_requests, self.time_cookies, self.time_origins = [], [], []
+        self.time_status = 200
         case = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -56,8 +57,9 @@ class MetroWatchTests(unittest.TestCase):
                 payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 if self.path.endswith('/GetCurrentValidTime'):
                     case.time_requests.append(payload)
+                    case.time_origins.append(self.headers.get('Origin'))
                     case.time_cookies.append(self.headers.get('Cookie', ''))
-                    self.send_response(200)
+                    self.send_response(case.time_status)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
                     self.wfile.write(json.dumps({'ValidTime': '04/12/2026 15:31:13',
@@ -111,8 +113,18 @@ class MetroWatchTests(unittest.TestCase):
         self.assertEqual(state['data'][1]['Status'], 2)
         self.assertEqual(state['validTime'], '04/12/2026 alle 13:11')
         self.assertEqual(self.time_requests, [{'languageName': 'it'}] * 2)
+        self.assertEqual(self.time_origins, [f'http://127.0.0.1:{self.server.server_port}'] * 2)
         self.assertEqual(self.time_cookies, ['session=fixture'] * 2)
         self.assertEqual(sum('READY=1' in call.args[0] for call in notify.call_args_list), 1)
+
+    def test_timestamp_failure_keeps_successful_metro_states(self):
+        self.time_status = 503
+        with patch.object(watcher, 'notify'), patch('builtins.print') as log:
+            self.assertEqual(self.watch(limit=1), 1)
+        state = metro_cache.read_snapshot(self.output)
+        self.assertTrue(state['available'])
+        self.assertIsNone(state['validTime'])
+        log.assert_any_call('Metro: orario non disponibile (HTTP 503).', flush=True)
 
     def test_temporary_error_recovers_without_reopening_browser(self):
         self.responses = [200, 503, 200]

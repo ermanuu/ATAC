@@ -79,7 +79,7 @@ def read_widget(browser_type, profile, *, headed=False, manual=False, include_ro
         if include_rows:
             result.update(rows=metro, fetchedAt=fetched_at)
         if read_source_time:
-            result['sourceUpdate'] = read_source_time(context, home)
+            result['sourceUpdate'] = read_source_time(page, home)
         return result
 
 

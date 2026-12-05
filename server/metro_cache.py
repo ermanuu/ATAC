@@ -77,20 +77,39 @@ def service_last_update(value):
     return valid_time(f'{update_day[1]:02}/{update_day[0]:02}/{year:04} {clock}')
 
 
-def browser_valid_time(context, home):
-    """Read the public timestamp with the widget's existing browser session."""
+def browser_valid_time(page, home):
+    """Read the timestamp from the same page that runs the official widget."""
     from playwright.sync_api import Error as BrowserError
 
     try:
-        response = context.request.post(urljoin(home, VALID_TIME), data={'languageName': 'it'}, timeout=4000, max_redirects=0)
-        try:
-            if not response.ok:
-                return None
-            return service_last_update(response.json())
-        finally:
-            response.dispose()
-    except (BrowserError, ValueError):
+        result = page.evaluate("""async endpoint => {
+            if (new URL(endpoint).origin !== location.origin) return {status: null};
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: {Accept: 'application/json, text/plain, */*', 'Content-Type': 'application/json'},
+                body: JSON.stringify({languageName: 'it'}),
+                credentials: 'same-origin',
+                redirect: 'manual',
+                signal: AbortSignal.timeout(4000),
+            });
+            if (!response.ok) return {status: response.status};
+            try {
+                return {status: response.status, data: await response.json()};
+            } catch {
+                return {status: response.status};
+            }
+        }""", urljoin(home, VALID_TIME))
+    except BrowserError:
+        print('Metro: richiesta orario non riuscita.', flush=True)
         return None
+
+    source_time = service_last_update(result.get('data'))
+    if source_time is None:
+        status = result['status']
+        reason = ('pagina non disponibile' if status is None else 'reindirizzamento' if status == 0
+                  else 'data della fonte assente o non riconosciuta' if status == 200 else f'HTTP {status}')
+        print(f'Metro: orario non disponibile ({reason}).', flush=True)
+    return source_time
 
 
 def _document(path):
