@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Animated, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Badge, useData, useOpenLine } from '../../App';
 import { parseFavoriteStops, type FavoriteStop } from '../lib/favoriteStops';
@@ -110,60 +110,27 @@ export function Home() {
 function HomeNews({ styles: s }: { styles: ReturnType<typeof createStyles> }) {
   const { fontScale } = useWindowDimensions();
   const state = useData<NewsData>('news', 0, true);
-  const articles = useMemo(() => (state.data?.articles ?? []).slice(0, 6), [state.data]);
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(true);
-  const [offset] = useState(() => new Animated.Value(0));
+  const articles = (state.data?.articles ?? []).slice(0, 6);
   const rowHeight = 62 * Math.max(1, fontScale);
   const visibleCount = Math.min(3, articles.length);
-  const currentIndex = index % Math.max(articles.length, 1);
-  const rotating = articles.length > visibleCount;
-  const slides = Array.from({ length: visibleCount + Number(rotating && !reduceMotion) },
-    (_, row) => articles[(currentIndex + row) % articles.length]);
-
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      if (active) setReduceMotion(value);
-    }).catch(() => {});
-    const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => { active = false; listener.remove(); };
-  }, []);
-
-  useFocusEffect(useCallback(() => {
-    if (!rotating || paused) return;
-    const advance = () => setIndex(currentIndex + 1);
-    const timer = setTimeout(() => {
-      if (reduceMotion) { advance(); return; }
-      Animated.timing(offset, { toValue: -rowHeight, duration: 300, useNativeDriver: Platform.OS !== 'web' }).start(({ finished }) => {
-        if (finished) advance();
-      });
-    }, 5000);
-    return () => { clearTimeout(timer); offset.stopAnimation(); offset.setValue(0); };
-  }, [rotating, paused, reduceMotion, currentIndex, rowHeight, offset]));
 
   return <GlassSurface style={s.news}>
-    <View style={s.newsHeader}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Tutte le notizie" onPress={() => router.push('/news')} style={s.newsLink}>
-        <NavIcon kind="news" active /><Text style={s.actionText}>News</Text><Text accessible={false} style={s.arrow}>›</Text>
-      </Pressable>
-      {rotating && <Pressable accessibilityRole="button" accessibilityLabel={paused ? 'Riprendi carosello notizie' : 'Metti in pausa carosello notizie'}
-        onPress={() => setPaused(value => !value)} style={s.newsControl}>
-        {paused ? <View accessible={false} style={s.newsPlay} /> : <View accessible={false} style={s.newsPause}><View style={s.newsPauseBar} /><View style={s.newsPauseBar} /></View>}
-      </Pressable>}
-    </View>
-    {visibleCount ? <View style={[s.newsViewport, { height: visibleCount * rowHeight }]}>
-      <Animated.View style={{ transform: [{ translateY: offset }] }}>
-        {slides.map((article, row) => <View key={article.id} style={[s.newsSlide, { height: rowHeight }]}>
-          <View style={s.newsArticle}>
-            {row < visibleCount ? <Link href={article.url} target="_blank" rel="noopener noreferrer" numberOfLines={2} style={s.newsTitle}>
-              {publicServiceText(article.title)}
-            </Link> : <Text aria-hidden numberOfLines={2} style={s.newsTitle}>{publicServiceText(article.title)}</Text>}
-          </View>
-        </View>)}
-      </Animated.View>
-    </View> : <Text style={s.caption}>{state.data || state.error ? 'Nessuna notizia disponibile' : 'Caricamento notizie…'}</Text>}
+    <Pressable accessibilityRole="button" accessibilityLabel="Tutte le notizie" onPress={() => router.push('/news')} style={s.newsLink}>
+      <NavIcon kind="news" active /><Text style={s.actionText}>News</Text><Text accessible={false} style={s.arrow}>›</Text>
+    </Pressable>
+    {visibleCount ? <ScrollView
+      accessibilityLabel="Titoli delle notizie"
+      nestedScrollEnabled
+      showsVerticalScrollIndicator={articles.length > visibleCount}
+      style={[s.newsList, { height: visibleCount * rowHeight }]}>
+      {articles.map(article => <View key={article.id} style={[s.newsRow, { height: rowHeight }]}>
+        <View style={s.newsArticle}>
+          <Link href={article.url} target="_blank" rel="noopener noreferrer" numberOfLines={2} style={s.newsTitle}>
+            {publicServiceText(article.title)}
+          </Link>
+        </View>
+      </View>)}
+    </ScrollView> : <Text style={s.caption}>{state.data || state.error ? 'Nessuna notizia disponibile' : 'Caricamento notizie…'}</Text>}
   </GlassSurface>;
 }
 
@@ -185,13 +152,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   favorite: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingVertical: 8 }, favoriteLabel: { flex: 1, minWidth: 0, gap: 2 }, favoriteName: { ...typography.label, color: colors.text },
   actions: { flexDirection: 'row', gap: ACTION_GAP }, actionSlot: { flex: 1, minWidth: 0 }, action: { aspectRatio: 1, padding: 10, alignItems: 'flex-start', justifyContent: 'space-between', borderRadius: 18 }, actionNarrow: { padding: 8 }, actionIconSpace: { width: 46, height: 46, borderRadius: 10, backgroundColor: colors.accentSoft, alignItems: 'center', justifyContent: 'center' }, actionIconNarrow: { width: 40, height: 40 }, actionLabel: { fontSize: 12, lineHeight: 16, color: colors.text, fontWeight: '700' }, actionLabelNarrow: { fontSize: 10, lineHeight: 14 }, actionText: { ...typography.label, color: colors.text, fontWeight: '700' },
   news: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
-  newsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   newsLink: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, alignSelf: 'flex-start' },
-  newsControl: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
-  newsPlay: { borderLeftWidth: 9, borderTopWidth: 5, borderBottomWidth: 5, borderLeftColor: colors.muted, borderTopColor: 'transparent', borderBottomColor: 'transparent' },
-  newsPause: { flexDirection: 'row', gap: 3 },
-  newsPauseBar: { width: 2, height: 11, borderRadius: 1, backgroundColor: colors.muted },
-  newsViewport: { overflow: 'hidden' }, newsSlide: { paddingBottom: 6 },
+  newsList: { flexGrow: 0 }, newsRow: { paddingBottom: 6 },
   newsArticle: { flex: 1, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 9 },
   newsTitle: { ...typography.label, color: colors.text },
   footer: { marginTop: 'auto', paddingTop: 10 }, disclaimer: { ...typography.micro, color: colors.muted },
