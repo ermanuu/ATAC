@@ -102,7 +102,7 @@ export function Home() {
     <HomeNews styles={s} />
 
     <View style={s.footer}>
-      <Text style={s.disclaimer}>ROMABUS è un progetto indipendente.{'\n'}Non è affiliato ai gestori del trasporto pubblico.{'\n'}I dati in tempo reale sono open source e forniti ufficialmente da Roma Servizi per la Mobilità.</Text>
+      <Text style={s.disclaimer}>ROMABUS è un progetto indipendente.{'\n'}Non è affiliato ad ATAC S.p.A. né ad altri gestori del trasporto pubblico.{'\n'}I dati in tempo reale sono open source e forniti ufficialmente da Roma Servizi per la Mobilità.</Text>
     </View>
   </View>;
 }
