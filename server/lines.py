@@ -240,6 +240,27 @@ def gps_segment(lat, lon, stops, preferred=None):
     return best
 
 
+def vehicle_variant(vehicle, route_id, groups, trips):
+    trip = vehicle.trip
+    if trip.route_id and trip.route_id != route_id:
+        return None
+    direction = str(trip.direction_id) if trip.HasField('direction_id') else None
+    if trip.trip_id in trips:
+        group = trips[trip.trip_id]
+        if group and (direction is None or group['direction'] in ('', direction)):
+            return group
+        return None
+    if trip.route_id != route_id or (direction is None and not vehicle.stop_id):
+        return None
+    # Feed trip IDs can change before the static timetable catches up.
+    candidates = [
+        group for group in groups
+        if (direction is None or group['direction'] == direction)
+        and (not vehicle.stop_id or any(stop['stop_id'] == vehicle.stop_id for stop in group['stops']))
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()):
     from .progress import has_newer_assignment, next_arrival
     stops = [{k: v for k, v in s.items() if k not in ('trip_id', 'departure', 'pickup')} |
@@ -251,6 +272,8 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
     route_id = next(iter(group['trips'].values()))['route_id']
     entities = (live['byRoute'].get(route_id, []) + live['byRoute'].get('', [])
                 if 'byRoute' in live else live['feed'].entity)
+    trips = dict.fromkeys(sequences)
+    trips.update((trip_id, g) for g in groups for trip_id in g['trips'])
     for entity in entities:
         if entity.is_deleted or not entity.HasField('vehicle'):
             continue
@@ -258,25 +281,9 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
         timestamp = int(vehicle.timestamp or live['timestamp'])
         if not 0 <= now - timestamp <= 180:
             continue
-        if vehicle.trip.HasField('direction_id') and group['direction'] and str(vehicle.trip.direction_id) != group['direction']:
+        if vehicle_variant(vehicle, route_id, groups, trips) is not group:
             continue
         trip_id = vehicle.trip.trip_id
-        if trip_id not in group['trips']:
-            if vehicle.trip.route_id != next(iter(group['trips'].values()))['route_id']:
-                continue
-            # With a known trip, never mix another direction or variant into this board.
-            if trip_id in sequences:
-                continue
-            if not vehicle.trip.HasField('direction_id') or str(vehicle.trip.direction_id) != group['direction']:
-                continue
-            # Resolve an unknown trip only when direction + stop identify one pattern.
-            candidates = [g for g in groups if g['direction'] == group['direction'] and
-                          any(s['stop_id'] == vehicle.stop_id for s in g['stops'])]
-            if len(candidates) != 1 or candidates[0]['id'] != group['id']:
-                continue
-        actual_route = vehicle.trip.route_id
-        if actual_route and actual_route != group['trips'][next(iter(group['trips']))]['route_id']:
-            continue
         if vehicle.trip.schedule_relationship in (pb.TripDescriptor.CANCELED,):
             continue
         if has_newer_assignment(vehicle, timestamp, now, updates):
@@ -380,18 +387,17 @@ def running_vehicle_counts(route_id, groups, now, live):
             continue
         vehicle = entity.vehicle
         trip = vehicle.trip
-        if (trip.route_id and trip.route_id != route_id) or trip.trip_id not in trips:
+        if trip.route_id and trip.route_id != route_id:
             continue
         stamp = vehicle.timestamp or live.get('timestamp') or 0
         if not 0 <= now - stamp <= 90:
             continue
         key = vehicle.vehicle.id or entity.id
         if key not in assignments or stamp > assignments[key][0]:
-            group = trips[trip.trip_id]
-            valid = (trip.schedule_relationship != pb.TripDescriptor.CANCELED and
-                     (not group['direction'] or not trip.HasField('direction_id') or
-                      str(trip.direction_id) == group['direction']))
-            assignments[key] = (stamp, group['id'] if valid else None)
+            group = vehicle_variant(vehicle, route_id, groups, trips)
+            if group is not None or trip.trip_id in trips:
+                valid = group is not None and trip.schedule_relationship != pb.TripDescriptor.CANCELED
+                assignments[key] = (stamp, group['id'] if valid else None)
     counts = dict.fromkeys((group['id'] for group in groups), 0)
     for _, variant in assignments.values():
         if variant is not None:
@@ -427,7 +433,7 @@ def line_detail(route_id, variant=None, now=None, refresh=False):
         if active_groups:
             vehicles = t.read_live('vehicles', refresh)
             observed_at = int(time.time()) if use_current_clock else now
-            counts = running_vehicle_counts(route_id, catalogue, observed_at, vehicles)
+            counts = running_vehicle_counts(route_id, groups, observed_at, vehicles)
             for choice, group in zip(result['variants'], active_groups, strict=True):
                 choice['vehicleCount'] = counts.get(group['id'])
                 choice['hourDepartureCount'] = len(terminal_departures(

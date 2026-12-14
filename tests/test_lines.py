@@ -503,13 +503,23 @@ class LineTests(unittest.TestCase):
         self.assertTrue(result['stops'][1]['vehiclesAt'][0]['estimated'])
         self.assertEqual(result['unplacedVehicleCount'],1)
 
-    def test_unknown_trip_needs_explicit_direction_and_correct_route(self):
-        f=self.feed('vehicles')
-        self.vehicle(f,'no-direction',trip='unknown',stop='b')
-        v=self.vehicle(f,'unambiguous',trip='unknown2',stop='b'); v.trip.direction_id=0
-        v=self.vehicle(f,'wrong-route',trip='unknown3',stop='b'); v.trip.direction_id=0; v.trip.route_id='r2'
-        result=self.board()
-        self.assertEqual([v['id'] for v in result['stops'][1]['vehiclesAt']],['unambiguous'])
+    def test_unknown_trips_use_unambiguous_stop_or_direction(self):
+        self.add_trip('return', 36000, headsign='Ritorno', direction='1', stops=('b', 'd'))
+        feed = self.feed('vehicles')
+        self.vehicle(feed, 'shared-stop', trip='unknown1', stop='b')
+        outbound = self.vehicle(feed, 'outbound', trip='unknown2', stop='b')
+        outbound.trip.direction_id = 0
+        self.vehicle(feed, 'returning', trip='unknown3', stop='d')
+        wrong_route = self.vehicle(feed, 'wrong-route', trip='t1', stop='b')
+        wrong_route.trip.route_id = 'r2'
+
+        choices = t.route_detail('r1', now=self.now)['variants']
+        self.assertEqual({v['headsign']: v['vehicleCount'] for v in choices},
+                         {'Cambio': 1, 'Ritorno': 1})
+        self.assertEqual([v['id'] for v in self.board()['stops'][1]['vehiclesAt']],
+                         ['outbound'])
+        self.assertEqual([v['id'] for v in self.board('Ritorno')['stops'][1]['vehiclesAt']],
+                         ['returning'])
 
     def test_gps_advances_bus_when_stop_sequence_is_stuck(self):
         self.add_trip('progress',36000,headsign='Progress',stops=('a','b','c'))
