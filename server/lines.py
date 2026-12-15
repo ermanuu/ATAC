@@ -267,13 +267,14 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
              {'vehiclesAt': [], 'vehiclesBefore': []} for s in group['stops']]
     if not live.get('feed'):
         return stops, 0
-    unplaced = 0
     selected_ids = tuple(s['stop_id'] for s in stops)
     route_id = next(iter(group['trips'].values()))['route_id']
     entities = (live['byRoute'].get(route_id, []) + live['byRoute'].get('', [])
                 if 'byRoute' in live else live['feed'].entity)
     trips = dict.fromkeys(sequences)
     trips.update((trip_id, g) for g in groups for trip_id in g['trips'])
+    positioned = {}
+    unplaced_ids = set()
     for entity in entities:
         if entity.is_deleted or not entity.HasField('vehicle'):
             continue
@@ -366,43 +367,15 @@ def place_vehicles(group, groups, sequences, now, live, updates=None, windows=()
             (next(iter(group['trips'].values()))['route_id'], group['id']),
             (trip_id, vehicle.trip.start_date, vehicle.trip.start_time), index, item, now)
         if located is None:
-            unplaced += 1
+            unplaced_ids.add(item['id'])
             continue
         index, item = located
-        placement = item['placement']
-        stops[index]['vehiclesAt' if placement == 'at' else 'vehiclesBefore'].append(item)
-    return stops, unplaced
-
-
-def running_vehicle_counts(route_id, groups, now, live):
-    if not live['available'] or live.get('feed') is None:
-        return {}
-    trips = {trip_id: group for group in groups for trip_id in group['trips']}
-    retained = set(live.get('retained', ()))
-    entities = (live['byRoute'].get(route_id, []) + live['byRoute'].get('', [])
-                if 'byRoute' in live else live['feed'].entity)
-    assignments = {}
-    for entity in entities:
-        if entity.is_deleted or entity.id in retained or not entity.HasField('vehicle'):
-            continue
-        vehicle = entity.vehicle
-        trip = vehicle.trip
-        if trip.route_id and trip.route_id != route_id:
-            continue
-        stamp = vehicle.timestamp or live.get('timestamp') or 0
-        if not 0 <= now - stamp <= 90:
-            continue
-        key = vehicle.vehicle.id or entity.id
-        if key not in assignments or stamp > assignments[key][0]:
-            group = vehicle_variant(vehicle, route_id, groups, trips)
-            if group is not None or trip.trip_id in trips:
-                valid = group is not None and trip.schedule_relationship != pb.TripDescriptor.CANCELED
-                assignments[key] = (stamp, group['id'] if valid else None)
-    counts = dict.fromkeys((group['id'] for group in groups), 0)
-    for _, variant in assignments.values():
-        if variant is not None:
-            counts[variant] += 1
-    return counts
+        previous = positioned.get(item['id'])
+        if previous is None or item['timestamp'] > previous[1]['timestamp']:
+            positioned[item['id']] = (index, item)
+    for index, item in positioned.values():
+        stops[index]['vehiclesAt' if item['placement'] == 'at' else 'vehiclesBefore'].append(item)
+    return stops, len(unplaced_ids - positioned.keys())
 
 
 def line_detail(route_id, variant=None, now=None, refresh=False):
@@ -432,10 +405,14 @@ def line_detail(route_id, variant=None, now=None, refresh=False):
         hour = int(datetime.fromtimestamp(now, t.ROME).replace(minute=0, second=0, microsecond=0).timestamp())
         if active_groups:
             vehicles = t.read_live('vehicles', refresh)
+            has_feed = vehicles.get('feed') is not None
+            updates = t.read_live('updates', refresh) if has_feed else None
             observed_at = int(time.time()) if use_current_clock else now
-            counts = running_vehicle_counts(route_id, groups, observed_at, vehicles)
             for choice, group in zip(result['variants'], active_groups, strict=True):
-                choice['vehicleCount'] = counts.get(group['id'])
+                choice['vehicleCount'] = None
+                if has_feed:
+                    stops, _ = place_vehicles(group, groups, sequences, observed_at, vehicles, updates, windows)
+                    choice['vehicleCount'] = sum(len(stop['vehiclesAt']) + len(stop['vehiclesBefore']) for stop in stops)
                 choice['hourDepartureCount'] = len(terminal_departures(
                     group, sequences, windows, now, {'available': False}, hour, hour + 3599))
         return result

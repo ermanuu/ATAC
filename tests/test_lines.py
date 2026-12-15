@@ -65,24 +65,32 @@ class LineTests(unittest.TestCase):
         v.stop_id = stop
         return v
 
-    def test_direction_picker_counts_scheduled_hour_and_distinct_fresh_vehicles(self):
+    def test_direction_picker_counts_the_same_vehicles_shown_on_the_board(self):
         self.add_trip('at-end', 39599)
         self.add_trip('next-hour', 39600)
         self.add_trip('other', 36000, headsign='Altro', direction='1')
         feed = self.feed('vehicles')
         self.vehicle(feed, 'one', sequence=20)
         self.vehicle(feed, 'one', sequence=20, timestamp=self.now - 1)
-        self.vehicle(feed, 'old', sequence=20, timestamp=self.now - 91)
+        self.vehicle(feed, 'retained', sequence=20, timestamp=self.now - 91)
+        self.vehicle(feed, 'expired', sequence=20, timestamp=self.now - 181)
+        self.vehicle(feed, 'unplaced')
         self.vehicle(feed, 'other-bus', trip='other', sequence=20)
         result = t.route_detail('r1', now=self.now)
         choices = {v['headsign']: v for v in result['variants']}
         self.assertEqual(choices['Cambio']['hourDepartureCount'], 2)
-        self.assertEqual(choices['Cambio']['vehicleCount'], 1)
+        self.assertEqual(choices['Cambio']['vehicleCount'], 2)
         self.assertEqual(choices['Altro']['vehicleCount'], 1)
         self.assertNotIn('departures', result)
         self.assertNotIn('vehicles', result)
-        self.read.assert_called_once_with('vehicles')
+        for direction in ('Cambio', 'Altro'):
+            board = self.board(direction)
+            visible = [v for stop in board['stops'] for v in stop['vehiclesAt'] + stop['vehiclesBefore']]
+            self.assertEqual(choices[direction]['vehicleCount'], len(visible))
         self.feeds['vehicles']['available'] = False
+        result = t.route_detail('r1', now=self.now)
+        self.assertEqual(result['variants'], list(choices.values()))
+        del self.feeds['vehicles']
         result = t.route_detail('r1', now=self.now)
         self.assertTrue(all(v['vehicleCount'] is None for v in result['variants']))
 

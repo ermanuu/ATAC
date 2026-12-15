@@ -73,7 +73,7 @@ export function RouteDirections() {
         const [, category] = directionType(variant, route.name);
         const vehicles = state.error ? null : variant.vehicleCount;
         const counts = variant.hourDepartureCount == null ? '' :
-          `, ${vehicles == null ? 'vetture non disponibili' : `${vehicles} vetture in corsa`}, ${variant.hourDepartureCount} partenze programmate nell’ora`;
+          `, ${vehicles == null ? 'vetture non disponibili' : `${vehicles} vetture visibili sul percorso`}, ${variant.hourDepartureCount} partenze programmate nell’ora`;
         return <GlassPressable accessibilityRole="button" accessibilityLabel={`Linea ${route.name} ${category}, verso ${variant.headsign}, da ${variant.fromName}${counts}`} key={variant.id}
           style={s.direction} onPress={() => router.push({ pathname: '/line/[id]/[variant]', params: { id, variant: variant.id } })}>
           <DirectionSign line={route.name} variant={variant} live={!state.error} /><Text style={s.chevron}>›</Text>
