@@ -384,6 +384,29 @@ def metro(refresh=False):
         'lines': lines, 'source': 'ATAC', 'sourceUrl': ATAC_HOME}
 
 
+LINE_NEWS_MAX_AGE = timedelta(days=7).total_seconds()
+_RELATIVE_NEWS_DAYS = (
+    (re.compile(r"\bieri\b", re.I), -1),
+    (re.compile(r"\b(?:oggi|stamattina|stasera|stanotte|questa mattina|questo pomeriggio|questa sera|questa notte)\b", re.I), 0),
+    (re.compile(r"\bdomani\b", re.I), 1),
+)
+
+
+def line_news_current(article, now):
+    published = article.get('publishedAt')
+    if published is None or not 0 <= now - published < LINE_NEWS_MAX_AGE:
+        return False
+    title = article['title']
+    if re.search(r"\bda\s+(?:oggi|domani|questa mattina|questa sera)\b", title, re.I):
+        return True
+    offsets = [offset for pattern, offset in _RELATIVE_NEWS_DAYS if pattern.search(title)]
+    if not offsets:
+        return True
+    published_day = datetime.fromtimestamp(published, t.ROME).date()
+    current_day = datetime.fromtimestamp(now, t.ROME).date()
+    return current_day <= published_day + timedelta(days=max(offsets))
+
+
 def line_alerts(route_id, refresh=False):
     with t.connect() as db:
         route = db.execute('SELECT route_id,name FROM routes WHERE route_id=?', (route_id,)).fetchone()
@@ -396,7 +419,10 @@ def line_alerts(route_id, refresh=False):
     feed_fresh = service_feed_fresh(bulletins)
     official = [item for item in (bulletins['data'] or {}).get('entries', [])
                 if metro_status(item['title'] + '\n' + item['text'])[0] != 'regular'] if feed_fresh else []
-    items = [item for item in [*official, *result['articles']] if key in item['lines']]
+    now = time.time()
+    items = [item for item in official if key in item['lines']]
+    items.extend(item for item in result['articles']
+                 if key in item['lines'] and line_news_current(item, now))
     available = result['available'] and feed_fresh
     return {'line': name, 'items': items, 'timestamp': result['timestamp'],
             'available': available,

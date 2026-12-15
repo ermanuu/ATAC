@@ -337,6 +337,28 @@ class NewsAndLineTests(unittest.TestCase):
                 self.assertEqual(result['line'], line); self.assertEqual(len(result['items']), 1)
                 self.assertEqual(result['items'][0]['lines'], [line])
 
+    def test_expired_line_news_stays_in_general_news(self):
+        published = datetime(2026, 12, 13, 10, 31, tzinfo=t.ROME)
+        next_day = datetime(2026, 12, 14, 0, 0, tzinfo=t.ROME)
+        rows = info.parse_articles([article('75', title='Roma Urbs Mundi, questa mattina gara podistica all’Eur: chiusure e deviazioni')], 'Infomobilità')
+        rows[0].update(publishedAt=published.timestamp(), updatedAt=next_day.timestamp())
+        with self.sources(one=snapshot(rows)):
+            with patch.object(info.time, 'time', return_value=published.timestamp()):
+                self.assertEqual(len(info.line_alerts('id-75')['items']), 1)
+            with patch.object(info.time, 'time', return_value=next_day.timestamp()):
+                self.assertEqual(info.line_alerts('id-75')['items'], [])
+                self.assertIn(rows[0], info.news()['articles'])
+
+    def test_line_news_expires_after_seven_days_and_keeps_tomorrows_notice(self):
+        rows = info.parse_articles([article('75')], 'Infomobilità')
+        row = rows[0] | {'publishedAt': NOW}
+        self.assertTrue(info.line_news_current(row, NOW + 6 * 86400))
+        self.assertFalse(info.line_news_current(row, NOW + 7 * 86400))
+        tomorrow = row | {'title': 'Domani deviazione sulla linea 75'}
+        self.assertTrue(info.line_news_current(tomorrow, NOW + 86400))
+        self.assertFalse(info.line_news_current(tomorrow, NOW + 2 * 86400))
+        self.assertTrue(info.line_news_current(row | {'title': 'Da oggi nuovi orari'}, NOW + 86400))
+
     def test_bus_and_night_alerts_include_only_current_official_bulletins(self):
         rss = snapshot(info.rss_entries(feed([('nMB', 'Percorso deviato'), ('75', 'Servizio regolare')])))
         with self.sources(rss=rss), patch.object(info.time, 'time', return_value=NOW):
